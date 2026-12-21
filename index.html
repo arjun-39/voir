@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#05070a" />
+    <meta name="description" content="Explore any imported 3D model with natural hand gestures." />
+    <title>FORM — 3D Gesture Studio</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script type="importmap">
+      { "imports": { "three": "/vendor/three/three.module.js" } }
+    </script>
+  </head>
+  <body>
+    <main class="experience" id="experience">
+      <canvas id="sceneCanvas" aria-label="Interactive 3D model"></canvas>
+      <div class="scene-effects" aria-hidden="true">
+        <div class="scene-glow glow-one"></div>
+        <div class="scene-glow glow-two"></div>
+        <div class="scene-vignette"></div>
+      </div>
+
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="FORM home"><span class="brand-symbol"><i></i><i></i><b></b></span><span>FORM</span></a>
+        <div class="model-chip"><span class="live-dot"></span><span id="sceneType">3D MODEL</span><i></i><span id="partCount">10 PARTS</span></div>
+        <div class="top-actions">
+          <button class="top-button new-object-button" id="createObjectButton"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>New object</span></button>
+          <button class="top-button guide-button" id="howButton"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg><span>How it works</span></button>
+          <button class="top-button import-button" id="importModelButton"><svg viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg><span>Open 3D model</span></button>
+          <button class="top-button icon-only" id="resetButton" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.6 6.2M4 4v6h6"/></svg></button>
+        </div>
+      </header>
+
+      <section class="scene-heading">
+        <span class="heading-kicker" id="sceneSubtitle">Pinch to rotate · two hands to move and scale</span>
+        <h1 id="sceneTitle">V8 <span>ENGINE</span></h1>
+      </section>
+
+      <div class="scene-status" id="sceneStatus"><span class="status-ring"><i></i></span><span id="statusText">Model ready</span></div>
+      <div class="focus-label hidden" id="focusLabel"><span class="focus-label-dot"></span><span id="focusName">Engine block</span></div>
+      <div class="hand-cursor" id="handCursor"></div>
+
+      <aside class="how-panel hidden" id="howPanel" aria-live="polite">
+        <div class="how-panel-top"><span><i></i>HOW IT WORKS</span><button id="closeHowButton" aria-label="Close guide" title="Close guide"><svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div>
+        <div class="how-progress"><span id="howStepIndex">01 / 04</span><div><i id="howProgressFill"></i></div></div>
+        <h2 id="howStepTitle">Intake</h2>
+        <p id="howStepText">Air and fuel enter the cylinders as the piston moves down.</p>
+        <p class="how-note" id="howNote">Illustrative V8 cycle · timing and firing order are not engine-specific.</p>
+        <div class="how-actions"><button id="previousStepButton" aria-label="Previous step">←</button><button class="listen-button" id="narrateStepButton"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4H4Zm12-1a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/></svg><span>Listen</span></button><button id="nextStepButton" aria-label="Next step">→</button></div>
+      </aside>
+
+      <section class="empty-project hidden" id="emptyProject" aria-live="polite">
+        <div class="empty-project-mark"><span></span><span></span><span></span></div>
+        <span class="empty-kicker">OBJECT WORKSPACE READY</span>
+        <h2 id="emptyProjectTitle">Your new object</h2>
+        <p id="emptyProjectText">Add a GLB model to explore it in 3D. Reference photos can help identify possible components, but they do not create geometry yet.</p>
+        <div class="empty-actions"><button class="empty-primary" id="emptyImportButton">Open a 3D model</button><button class="empty-secondary" id="emptyDemoButton">Return to demo</button></div>
+      </section>
+
+      <section class="gesture-hud hidden" id="gestureHud" aria-label="Gesture camera and guide">
+        <div class="hud-topline"><span><i class="hud-live"></i>GESTURE MODE</span><div class="hud-actions"><button id="recenterButton" aria-label="Recenter model" title="Recenter model"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.6 6.2M4 4v6h6"/></svg></button><button id="exitGestureButton" aria-label="Exit gesture mode" title="Exit gesture mode"><svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div></div>
+        <div class="camera-frame"><video id="handVideo" playsinline muted></video><canvas id="gestureLandmarks"></canvas><div class="camera-loading" id="cameraLoading"><span class="loading-orbit"></span><b>Finding your hands</b><small>Keep them in the camera view</small></div></div>
+        <div class="gesture-readout"><span class="readout-dot"></span><span id="gestureText">Starting hand tracking…</span></div>
+        <div class="gesture-guides">
+          <div><span class="gesture-icon">🤏</span><strong>ROTATE</strong><small>Pinch and move</small></div>
+          <div><span class="gesture-icon">🤲</span><strong>MOVE · SCALE</strong><small>Two pinches</small></div>
+          <div><span class="gesture-icon">☝</span><strong>INSPECT</strong><small>Point, then pinch</small></div>
+          <div><span class="gesture-icon">✊</span><strong>EXPLODE</strong><small>Two fists</small></div>
+        </div>
+        <div class="gesture-note">When motion is running, left pinch adds throttle.</div>
+      </section>
+
+      <div class="scene-caption"><span class="caption-line"></span><span id="selectedName">FULL MODEL</span><span class="caption-meta">CLICK A PART TO INSPECT</span></div>
+
+      <aside class="part-panel hidden" id="partPanel" aria-live="polite">
+        <div class="part-panel-top"><span><i></i> COMPONENT STUDY</span><button id="closePartButton" aria-label="Back to full model" title="Back to full model"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6M9 12h11"/></svg></button></div>
+        <h2 id="partTitle">Piston and rod assembly</h2>
+        <p id="partDescription">Eight pistons and connecting rods.</p>
+        <div class="part-detail-grid">
+          <div><span>MODEL SOURCE</span><strong id="partSource">Procedural demo</strong></div>
+          <div><span>SIZE</span><strong id="partDimensions">Illustrative scale</strong></div>
+          <div><span>MATERIALS</span><strong id="partMaterials">Machined metal</strong></div>
+          <div><span>DATA STATUS</span><strong id="partAccuracy">Illustrative geometry</strong></div>
+        </div>
+        <button class="back-button" id="backToAssemblyButton"><span>Back to full model</span><kbd>ESC</kbd></button>
+      </aside>
+
+      <footer class="control-dock">
+        <div class="control-buttons">
+          <button class="control-button primary" id="gestureButton"><span class="control-icon hand-icon">✳</span><span>Gesture mode</span><kbd>G</kbd></button>
+          <span class="control-separator"></span>
+          <button class="control-button" id="explodeButton"><svg viewBox="0 0 24 24"><path d="M12 3v7m0 4v7M3 12h7m4 0h7M5.6 5.6l4.9 4.9m3 3 4.9 4.9m0-12.8-4.9 4.9m-3 3-4.9 4.9"/></svg><span>Explode</span></button>
+          <button class="control-button" id="hologramButton"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4"/><circle cx="12" cy="12" r="7.5"/></svg><span>Hologram</span></button>
+          <button class="control-button" id="motionButton"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15.4-6.4L21 8m0-5v5h-5M21 12a9 9 0 0 1-15.4 6.4L3 16m0 5v-5h5"/></svg><span>Run model</span></button>
+          <button class="control-button xray-button" id="xrayButton" title="Toggle X-ray view (M)"><svg viewBox="0 0 24 24"><path d="M12 3C7 3 3 7 3 12s4 9 9 9 9-4 9-9-4-9-9-9Zm-5 9h10M12 7v10"/></svg><span>X-ray</span></button>
+          <button class="control-button sound-button" id="soundButton" title="Enable demo audio or add a sound file to an imported model"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4H4Zm12-1a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/></svg><span>Sound</span></button>
+        </div>
+        <div class="dock-footer"><span class="footer-led"></span><span id="footerStatus">Ready · drag to orbit, scroll to zoom</span><span class="footer-right">ENTER RUNS · M X-RAY · ESC BACK</span></div>
+      </footer>
+
+      <div class="import-toast hidden" id="toast"><span class="toast-led"></span><span id="toastMessage">Model loaded</span></div>
+      <input type="file" id="modelFileInput" accept=".glb,model/gltf-binary" hidden />
+      <input type="file" id="soundFileInput" accept="audio/*,.mp3,.wav,.m4a,.ogg" hidden />
+
+      <section class="project-overlay hidden" id="projectOverlay" role="dialog" aria-modal="true" aria-labelledby="projectDialogTitle">
+        <button class="project-scrim" id="closeProjectScrim" aria-label="Close new object dialog"></button>
+        <div class="project-dialog">
+          <div class="project-dialog-head"><div><span class="project-eyebrow">START WITH YOUR OBJECT</span><h2 id="projectDialogTitle">Create a workspace</h2><p>Load a model now, or prepare a project from notes and reference images.</p></div><button id="closeProjectButton" aria-label="Close dialog" title="Close dialog"><svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div>
+          <div class="project-name-field"><label for="projectNameInput">OBJECT NAME</label><input id="projectNameInput" type="text" maxlength="80" placeholder="For example: desk lamp" /></div>
+          <div class="project-choices">
+            <article class="project-choice model-choice"><div class="choice-icon"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v8l9 5 9-5V8m-9 5v8"/></svg></div><h3>Open a 3D model</h3><p>Load a `.glb` to explore, inspect parts, animate, and use gestures.</p><button id="chooseModelButton">Choose GLB file</button></article>
+            <article class="project-choice reference-choice"><div class="choice-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg></div><h3>Start from references</h3><p>Add a description and photos. Image analysis can suggest visible parts; it will not build a mesh.</p><label class="reference-drop" for="referenceFilesInput"><svg viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg><span id="referenceFileLabel">Add reference images</span></label><input type="file" id="referenceFilesInput" accept="image/png,image/jpeg,image/webp" multiple hidden /><textarea id="projectBriefInput" rows="3" maxlength="1200" placeholder="What is this object, and how should it work? Add any details you know."></textarea></article>
+          </div>
+          <div class="project-analysis-row"><button class="analysis-button" id="analyzeReferencesButton">Analyze images with Gemini</button><span id="referenceStatus">Images are sent only after you choose Analyze. Gemini setup is optional.</span></div>
+          <div class="analysis-result hidden" id="analysisResult" aria-live="polite"></div>
+          <div class="project-dialog-foot"><span>Projects and notes stay in this browser for this session.</span><button class="create-workspace-button" id="createWorkspaceButton">Create workspace</button></div>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

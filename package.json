@@ -1,0 +1,11 @@
+{
+  "name": "form-3d-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "An evidence-aware 3D intelligence studio prototype.",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs"
+  }
+}
