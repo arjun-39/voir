@@ -223,7 +223,7 @@ function addPart(id, name, explode, build, description) {
   geometryById.set(id, group);
   const component = {
     id, name, home: group.position.clone(), explode: new THREE.Vector3(explode[0], explode[1], explode[2]).multiplyScalar(0.58), description,
-    source: 'Procedural demo', dimensions: 'Illustrative scale', materials: 'Procedural PBR metal', accuracy: 'Illustrative geometry',
+    source: projectInfo?.generator === 'local-procedural' ? 'Free local composer' : 'Procedural demo', dimensions: 'Concept scale', materials: 'Procedural materials', accuracy: 'Illustrative geometry',
   };
   build(group);
   component.home.copy(group.position);
@@ -403,6 +403,326 @@ function buildV8() {
   updateSelection();
 }
 
+function conceptMaterial(color, metalness = 0.28, roughness = 0.34) {
+  return new THREE.MeshStandardMaterial({ color, metalness, roughness, envMapIntensity: 1.2 });
+}
+function addConceptSphere(parent, radius, position, material) {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 28, 20), material.clone());
+  mesh.position.set(...position);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+function addConceptPart(id, name, position, explode, description, build) {
+  const part = addPart(id, name, explode, (group) => {
+    group.position.set(...position);
+    build(group);
+  }, description);
+  part.source = 'Free local composer';
+  part.dimensions = 'Concept scale';
+  part.materials = 'Procedural preview materials';
+  part.accuracy = 'Approximate concept geometry';
+  return part;
+}
+
+function detectConceptType(prompt) {
+  const text = prompt.toLowerCase();
+  const choices = [
+    ['lamp', /\b(lamp|lantern|light fixture)\b/],
+    ['mug', /\b(mug|cup|beaker)\b/],
+    ['bottle', /\b(bottle|thermos|flask)\b/],
+    ['phone', /\b(phone|smartphone|mobile)\b/],
+    ['laptop', /\b(laptop|notebook computer)\b/],
+    ['airplane', /\b(airplane|plane|aircraft)\b/],
+    ['motorcycle', /\b(motorcycle|motorbike)\b/],
+    ['bicycle', /\b(bicycle|bike|cycle)\b/],
+    ['car', /\b(car|vehicle|truck|bus|van|auto)\b/],
+    ['chair', /\b(chair|stool|seat)\b/],
+    ['table', /\b(table|desk|bench)\b/],
+    ['house', /\b(house|home|building|cabin)\b/],
+    ['tree', /\b(tree|plant|flower|pine)\b/],
+    ['robot', /\b(robot|android)\b/],
+    ['gear', /\b(gear|cog|sprocket)\b/],
+  ];
+  return choices.find(([, pattern]) => pattern.test(text))?.[0] || 'concept';
+}
+
+function buildLocalConcept(prompt, title, type = detectConceptType(prompt)) {
+  const text = prompt.toLowerCase();
+  const palette = [
+    [/\bred\b/, 0xd94843], [/\bblue\b/, 0x4289d2], [/\bgreen\b/, 0x52a879],
+    [/\byellow\b/, 0xe0b342], [/\bwhite\b/, 0xe7ebe8], [/\bblack\b/, 0x20282d],
+    [/\bpurple\b/, 0x915cc7], [/\borange\b/, 0xe47737], [/\bpink\b/, 0xd96b97],
+    [/\bwood(en)?\b/, 0x8b5a36],
+  ];
+  const color = palette.find(([pattern]) => pattern.test(text))?.[1] || 0x4ba9a1;
+  const body = conceptMaterial(color);
+  const trim = materials.bright;
+  const dark = materials.dark;
+  const glass = conceptMaterial(0x17333a, 0.45, 0.2);
+  const glow = materials.glow;
+
+  if (type === 'car') {
+    addConceptPart('body', 'Body shell', [0, 0.05, 0], [0, 0.4, 0], 'Main body and lower chassis.', (group) => {
+      addBox(group, [2.5, 0.46, 1.2], [0, -0.18, 0], body);
+      addBox(group, [1.14, 0.08, 1.05], [0, -0.44, 0], dark, false);
+      addBox(group, [0.36, 0.17, 0.42], [1.28, -0.06, 0], trim, false);
+    });
+    addConceptPart('cabin', 'Cabin and windows', [0, 0.22, 0], [0, 0.8, 0], 'Raised roof and dark window panels.', (group) => {
+      addBox(group, [1.32, 0.66, 1.02], [-0.1, 0.39, 0], body);
+      addBox(group, [1.12, 0.43, 1.045], [-0.12, 0.43, 0], glass, false);
+      addBox(group, [1.3, 0.07, 1.05], [-0.1, 0.77, 0], body, false);
+    });
+    addConceptPart('wheels', 'Four wheels', [0, 0, 0], [0, -0.7, 0], 'Four wheels with simple hub details.', (group) => {
+      for (const x of [-0.82, 0.82]) for (const z of [-0.67, 0.67]) {
+        addCylinder(group, 0.32, 0.2, [x, -0.43, z], dark, [0, 0, 1], 32);
+        addCylinder(group, 0.16, 0.215, [x, -0.43, z * 1.01], trim, [0, 0, 1], 24);
+      }
+    });
+    addConceptPart('lights', 'Lights and trim', [0, 0, 0], [1.1, 0, 0], 'Headlights and accent trim.', (group) => {
+      for (const z of [-0.4, 0.4]) {
+        addConceptSphere(group, 0.09, [1.27, -0.12, z], glow);
+        addBox(group, [0.2, 0.09, 0.08], [-1.27, -0.15, z], trim, false);
+      }
+    });
+  } else if (type === 'chair') {
+    addConceptPart('seat', 'Seat', [0, 0, 0], [0, 0.45, 0], 'Seat platform and cushion.', (group) => {
+      addBox(group, [1.22, 0.2, 1.1], [0, 0, 0], body);
+      addBox(group, [1.12, 0.1, 1.0], [0, 0.15, 0], trim, false);
+    });
+    addConceptPart('back', 'Back rest', [0, 0, 0], [0, 0.75, -0.25], 'Tall chair back.', (group) => {
+      addBox(group, [1.18, 1.18, 0.16], [0, 0.65, -0.48], body);
+    });
+    addConceptPart('legs', 'Four legs', [0, 0, 0], [0, -0.7, 0], 'Four supporting legs.', (group) => {
+      for (const x of [-0.48, 0.48]) for (const z of [-0.39, 0.39]) addBox(group, [0.13, 0.9, 0.13], [x, -0.54, z], trim, false);
+    });
+  } else if (type === 'table') {
+    addConceptPart('top', 'Table top', [0, 0, 0], [0, 0.5, 0], 'Flat tabletop.', (group) => addBox(group, [2, 0.18, 1.3], [0, 0.45, 0], body));
+    addConceptPart('supports', 'Legs and frame', [0, 0, 0], [0, -0.8, 0], 'Supporting legs and frame.', (group) => {
+      for (const x of [-0.78, 0.78]) for (const z of [-0.48, 0.48]) addBox(group, [0.13, 1.2, 0.13], [x, -0.23, z], trim, false);
+      addBox(group, [1.7, 0.09, 0.09], [0, -0.28, 0], dark, false);
+    });
+  } else if (type === 'lamp') {
+    addConceptPart('base', 'Base', [0, -0.55, 0], [0, -0.4, 0], 'Weighted round base.', (group) => {
+      addCylinder(group, 0.55, 0.16, [0, 0, 0], body, [0, 1, 0], 48);
+      addCylinder(group, 0.32, 0.06, [0, 0.1, 0], trim, [0, 1, 0], 40);
+    });
+    addConceptPart('arm', 'Stem and arm', [0, 0, 0], [0.6, 0.15, 0], 'Simple upright lamp stem.', (group) => {
+      addCylinder(group, 0.065, 1.38, [0, 0.16, 0], trim, [0, 1, 0]);
+      addCylinder(group, 0.07, 0.72, [0.25, 0.88, 0], body, [1, 0, 0]);
+    });
+    addConceptPart('shade', 'Shade', [0, 0.9, 0], [0, 0.7, 0], 'Wide light shade and diffuser.', (group) => {
+      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.56, 36, 1, true), body.clone());
+      shade.position.set(0.58, 0.23, 0); shade.castShadow = true; group.add(shade);
+      addCylinder(group, 0.45, 0.035, [0.58, -0.06, 0], glow, [0, 1, 0], 36);
+    });
+  } else if (type === 'mug') {
+    addConceptPart('cup', 'Cup body', [0, 0, 0], [0, 0.1, 0], 'Open cup body.', (group) => {
+      addCylinder(group, 0.5, 1.05, [0, 0, 0], body, [0, 1, 0], 44);
+      addCylinder(group, 0.38, 0.025, [0, 0.52, 0], dark, [0, 1, 0], 44);
+    });
+    addConceptPart('handle', 'Handle', [0.49, 0, 0], [0.8, 0, 0], 'Loop handle.', (group) => {
+      const handle = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.075, 14, 32), body.clone());
+      handle.rotation.y = Math.PI / 2; handle.position.set(0.02, 0, 0); group.add(handle);
+    });
+  } else if (type === 'bottle') {
+    addConceptPart('bottle', 'Bottle body', [0, 0, 0], [0, 0.25, 0], 'Main bottle container.', (group) => addCylinder(group, 0.43, 1.3, [0, -0.1, 0], body, [0, 1, 0], 40));
+    addConceptPart('neck', 'Neck and cap', [0, 0.68, 0], [0, 0.7, 0], 'Neck and screw cap.', (group) => {
+      addCylinder(group, 0.2, 0.3, [0, 0, 0], body, [0, 1, 0], 32);
+      addCylinder(group, 0.23, 0.18, [0, 0.23, 0], trim, [0, 1, 0], 32);
+    });
+  } else if (type === 'phone') {
+    addConceptPart('phone-body', 'Phone body', [0, 0, 0], [0, 0, 0.35], 'Slim rounded phone casing.', (group) => addBox(group, [1.05, 0.12, 1.95], [0, 0, 0], body));
+    addConceptPart('screen', 'Screen', [0, 0.07, 0], [0, 0.25, 0], 'Front display surface.', (group) => {
+      addBox(group, [0.91, 0.025, 1.68], [0, 0, 0], glass, false);
+      addBox(group, [0.24, 0.03, 0.025], [0, 0, 0.82], glow, false);
+    });
+    addConceptPart('camera', 'Camera and controls', [0, 0.09, -0.68], [0, 0.5, -0.2], 'Camera lenses and side buttons.', (group) => {
+      addConceptSphere(group, 0.07, [-0.34, 0.01, 0], dark);
+      addConceptSphere(group, 0.07, [-0.16, 0.01, 0], dark);
+      addBox(group, [0.05, 0.11, 0.23], [0.54, 0, 0.1], trim, false);
+    });
+  } else if (type === 'laptop') {
+    addConceptPart('base', 'Keyboard base', [0, 0, 0], [0, -0.3, 0], 'Keyboard deck and lower case.', (group) => {
+      addBox(group, [1.85, 0.12, 1.2], [0, -0.42, 0], body);
+      for (let row = 0; row < 3; row++) for (let key = 0; key < 9; key++) addBox(group, [0.12, 0.018, 0.09], [-0.72 + key * 0.18, -0.345, -0.25 + row * 0.16], trim, false);
+    });
+    addConceptPart('display', 'Display', [0, 0, -0.52], [0, 0.7, 0], 'Upright display panel.', (group) => {
+      addBox(group, [1.85, 1.25, 0.1], [0, 0.15, 0], body);
+      addBox(group, [1.65, 1.05, 0.025], [0, 0.15, 0.065], glass, false);
+      addBox(group, [1.4, 0.03, 0.035], [0, 0.17, 0.09], glow, false);
+    });
+  } else if (type === 'house') {
+    addConceptPart('walls', 'Main structure', [0, 0, 0], [0, 0, 0], 'Simple house walls.', (group) => {
+      addBox(group, [1.8, 1.35, 1.55], [0, -0.1, 0], body);
+      addBox(group, [0.4, 0.82, 0.055], [0, -0.37, 0.8], trim, false);
+    });
+    addConceptPart('roof', 'Roof', [0, 0.74, 0], [0, 0.8, 0], 'Simple pitched roof form.', (group) => {
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.28, 0.9, 4), materials.copper.clone());
+      roof.rotation.y = Math.PI / 4; roof.position.y = 0.08; roof.castShadow = true; group.add(roof);
+    });
+    addConceptPart('windows', 'Windows', [0, 0, 0], [0.7, 0.3, 0.5], 'Front window panels.', (group) => {
+      for (const x of [-0.56, 0.56]) {
+        addBox(group, [0.43, 0.43, 0.04], [x, 0.12, 0.8], glass, false);
+        addBox(group, [0.46, 0.045, 0.06], [x, 0.12, 0.82], trim, false);
+        addBox(group, [0.045, 0.46, 0.06], [x, 0.12, 0.82], trim, false);
+      }
+    });
+  } else if (type === 'tree') {
+    addConceptPart('trunk', 'Trunk', [0, 0, 0], [0, -0.4, 0], 'Central trunk or stem.', (group) => addCylinder(group, 0.16, 1.25, [0, -0.35, 0], materials.copper, [0, 1, 0], 24));
+    addConceptPart('canopy', 'Leaves', [0, 0.55, 0], [0, 0.7, 0], 'Leaf canopy built from rounded clusters.', (group) => {
+      for (const [x, y, z, radius] of [[0, 0.2, 0, 0.56], [-0.38, -0.06, 0.02, 0.42], [0.36, -0.08, -0.04, 0.43], [0, -0.18, 0.3, 0.4]]) addConceptSphere(group, radius, [x, y, z], body);
+    });
+  } else if (type === 'robot') {
+    addConceptPart('torso', 'Torso', [0, 0, 0], [0, 0, 0], 'Central robot body.', (group) => {
+      addBox(group, [0.9, 1.0, 0.5], [0, 0, 0], body);
+      addBox(group, [0.48, 0.22, 0.04], [0, 0.16, 0.28], glow, false);
+    });
+    addConceptPart('head', 'Head', [0, 0.78, 0], [0, 0.7, 0], 'Head and glowing eyes.', (group) => {
+      addBox(group, [0.76, 0.55, 0.55], [0, 0.05, 0], trim);
+      for (const x of [-0.18, 0.18]) addConceptSphere(group, 0.07, [x, 0.07, 0.3], glow);
+    });
+    addConceptPart('arms', 'Arms', [0, 0, 0], [0.75, 0, 0], 'Two simple articulated arms.', (group) => {
+      for (const x of [-0.65, 0.65]) {
+        addCylinder(group, 0.12, 0.76, [x, 0, 0], trim, [0, 1, 0], 24);
+        addConceptSphere(group, 0.16, [x, -0.42, 0], body);
+      }
+    });
+    addConceptPart('legs', 'Legs', [0, -0.85, 0], [0, -0.7, 0], 'Two supporting legs and feet.', (group) => {
+      for (const x of [-0.25, 0.25]) {
+        addBox(group, [0.2, 0.72, 0.22], [x, -0.15, 0], body, false);
+        addBox(group, [0.32, 0.16, 0.45], [x, -0.58, 0.1], trim, false);
+      }
+    });
+  } else if (type === 'gear') {
+    addConceptPart('gear', 'Gear wheel', [0, 0, 0], [0, 0.2, 0], 'Toothed gear body.', (group) => {
+      addCylinder(group, 0.68, 0.22, [0, 0, 0], body, [0, 1, 0], 48);
+      for (let index = 0; index < 12; index++) {
+        const angle = index * Math.PI / 6;
+        const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 0.18), body.clone());
+        tooth.position.set(Math.cos(angle) * 0.7, 0, Math.sin(angle) * 0.7); tooth.rotation.y = -angle; group.add(tooth);
+      }
+      addCylinder(group, 0.23, 0.27, [0, 0, 0], trim, [0, 1, 0], 36);
+    });
+  } else if (type === 'bicycle' || type === 'motorcycle') {
+    const scale = type === 'motorcycle' ? 0.92 : 1;
+    addConceptPart('wheels', 'Wheels', [0, 0, 0], [0, -0.5, 0], 'Two wheels and hubs.', (group) => {
+      for (const x of [-0.95, 0.95]) {
+        const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.53 * scale, 0.07, 12, 40), dark.clone());
+        wheel.rotation.y = Math.PI / 2; wheel.position.set(x, -0.52, 0); group.add(wheel);
+        addCylinder(group, 0.09, 0.14, [x, -0.52, 0], trim, [1, 0, 0], 20);
+      }
+    });
+    addConceptPart('frame', type === 'motorcycle' ? 'Frame and tank' : 'Frame', [0, 0, 0], [0, 0.3, 0], 'Main frame and central body.', (group) => {
+      addTube(group, [[-0.95, -0.52, 0], [-0.35, -0.1, 0], [0.2, -0.52, 0], [0.95, -0.52, 0]], 0.07, body);
+      addTube(group, [[-0.35, -0.1, 0], [0.4, 0.1, 0], [0.95, -0.52, 0]], 0.065, trim);
+      if (type === 'motorcycle') addBox(group, [0.65, 0.32, 0.42], [0.15, 0.16, 0], body);
+      else addBox(group, [0.5, 0.08, 0.25], [-0.05, 0.22, 0], dark, false);
+    });
+    addConceptPart('controls', 'Seat and controls', [0, 0.2, 0], [0.65, 0.6, 0], 'Seat and handlebar details.', (group) => {
+      addBox(group, [0.55, 0.12, 0.34], [-0.48, 0.05, 0], dark, false);
+      addCylinder(group, 0.035, 0.65, [0.72, 0.13, 0], trim, [1, 0, 0], 18);
+    });
+  } else if (type === 'airplane') {
+    addConceptPart('fuselage', 'Fuselage', [0, 0, 0], [0.2, 0, 0], 'Long central fuselage.', (group) => {
+      addCylinder(group, 0.23, 2.7, [0, 0, 0], body, [1, 0, 0], 32);
+      addConceptSphere(group, 0.23, [1.42, 0, 0], body);
+    });
+    addConceptPart('wings', 'Wings', [0, 0, 0], [0, 0.6, 0], 'Main wings and tail plane.', (group) => {
+      addBox(group, [0.75, 0.09, 2.35], [-0.1, 0, 0], trim, false);
+      addBox(group, [0.48, 0.07, 0.8], [-1.06, 0.03, 0], body, false);
+    });
+    addConceptPart('tail', 'Tail fin', [0, 0, 0], [-0.8, 0.5, 0], 'Vertical tail fin.', (group) => addBox(group, [0.48, 0.5, 0.08], [-1.08, 0.25, 0], body, false));
+  } else {
+    addConceptPart('base', 'Base form', [0, -0.65, 0], [0, -0.4, 0], 'Lower support shape inferred from the description.', (group) => {
+      addCylinder(group, 0.8, 0.22, [0, 0, 0], dark, [0, 1, 0], 40);
+      addBox(group, [0.65, 0.18, 0.65], [0, 0.18, 0], trim, false);
+    });
+    addConceptPart('body', 'Main form', [0, 0.15, 0], [0, 0.1, 0], 'Central concept shape, based on the words in the prompt.', (group) => {
+      const main = new THREE.Mesh(new THREE.CapsuleGeometry(0.43, 0.78, 8, 18), body.clone());
+      main.position.y = 0.05; main.castShadow = true; group.add(main);
+      addBox(group, [1.0, 0.18, 0.7], [0, -0.3, 0], body, false);
+    });
+    addConceptPart('top', 'Upper detail', [0, 0.88, 0], [0, 0.75, 0], 'Upper detail form for an editable concept.', (group) => {
+      addConceptSphere(group, 0.34, [0, 0, 0], glow);
+      for (let index = 0; index < 4; index++) {
+        const angle = index * Math.PI / 2;
+        addCylinder(group, 0.08, 0.54, [Math.cos(angle) * 0.48, -0.2, Math.sin(angle) * 0.48], trim, [0, 1, 0], 18);
+      }
+    });
+  }
+
+  for (const group of geometryById.values()) group.traverse((object) => {
+    if (!object.isMesh) return;
+    object.castShadow = true;
+    object.receiveShadow = true;
+  });
+  return type;
+}
+
+function clearForNewGeneratedModel() {
+  if (handTracking) stopHandTracking(false);
+  showHowPanel(false);
+  closePartView();
+  setMotion(false);
+  clearObjectAudio();
+  modelRoot.clear();
+  modelRoot.position.set(0, 0, 0);
+  modelRoot.rotation.set(0, 0, 0);
+  modelRoot.scale.setScalar(1);
+  geometryById.clear();
+  components.length = 0;
+  pistonSliders.length = 0;
+  importedFile = null;
+  modelMixer = null;
+  modelActions = [];
+  hologramEnabled = false;
+  hologramMix = 0;
+  hologramReady = false;
+  partDetailMode = false;
+  detailVisibility = null;
+  xrayEnabled = false;
+  exploded = false;
+  explosionAmount = 0;
+  $('#hologramButton').classList.remove('active');
+  $('#hologramButton span').textContent = 'Hologram';
+  $('#xrayButton').classList.remove('active');
+  $('#explodeButton').classList.remove('active');
+  $('#explodeButton span').textContent = 'Explode';
+}
+
+function generateLocalObject(prompt) {
+  const cleanPrompt = prompt.trim();
+  if (!cleanPrompt) {
+    $('#referenceStatus').textContent = 'Describe the object first, or choose an example above.';
+    $('#projectBriefInput').focus();
+    return;
+  }
+  const type = detectConceptType(cleanPrompt);
+  const displayName = type === 'concept' ? cleanPrompt.replace(/^(a|an|the)\s+/i, '').split(/\s+/).slice(0, 5).join(' ') : type;
+  const title = displayName.slice(0, 32).replace(/^\w/, (character) => character.toUpperCase()) || 'New object';
+  projectInfo = { name: title, notes: cleanPrompt, generator: 'local-procedural', category: type };
+  projectAnalysis = null;
+  clearForNewGeneratedModel();
+  modelRoot.name = title;
+  buildLocalConcept(cleanPrompt, title, type);
+  selectedId = 'full-engine';
+  $('#emptyProject').classList.add('hidden');
+  $('#sceneTitle').textContent = title.toUpperCase();
+  $('#sceneTitle').dataset.imported = 'true';
+  $('#sceneType').textContent = 'FREE PREVIEW';
+  $('#sceneSubtitle').textContent = 'Local procedural concept · approximate geometry';
+  setModelReady(true);
+  updatePartCount();
+  updateSelection();
+  focusModel();
+  syncSoundButton();
+  closeProjectDialog();
+  updateStatus('Preview ready', 'Free local concept · editable and gesture-ready');
+  showToast('Free 3D preview ready · ' + type);
+}
+
 function updatePartCount() {
   $('#partCount').textContent = components.length + ' PARTS';
   $('#sceneStatus').classList.toggle('is-imported', !!importedFile);
@@ -427,7 +747,7 @@ function updateSelection() {
     });
   }
   const part = components.find((item) => item.id === selectedId);
-  $('#selectedName').textContent = part ? part.name.toUpperCase() : (importedFile ? 'FULL MODEL' : 'FULL ENGINE');
+  $('#selectedName').textContent = part ? part.name.toUpperCase() : (projectInfo?.generator ? projectInfo.name.toUpperCase() : (importedFile ? 'FULL MODEL' : 'FULL ENGINE'));
   $('#focusName').textContent = part ? part.name : 'Full model';
   $('#focusLabel').classList.toggle('hidden', !part || selectedId === 'full-engine' || partDetailMode);
   if (partDetailMode && part) updatePartPanel(part);
@@ -582,6 +902,10 @@ function guideStepsForCurrentModel() {
     }));
     return [{ title: 'Reference summary', text: projectAnalysis.summary }, ...candidates];
   }
+  if (projectInfo?.generator === 'local-procedural') return components.map((component) => ({
+    title: component.name,
+    text: component.description + ' This is a visual approximation generated locally from the prompt.',
+  }));
   if (projectInfo?.notes?.trim()) return [{ title: 'Project notes', text: projectInfo.notes }];
   if (importedFile && modelActions.length) return modelActions.map((action) => ({
     title: action.getClip().name || 'Model animation',
@@ -605,6 +929,8 @@ function updateGuide(index) {
   $('#howStepText').textContent = step.text;
   $('#howNote').textContent = projectAnalysis
     ? 'Gemini reference analysis · candidate functions are suggestions and need review.'
+    : projectInfo?.generator === 'local-procedural'
+      ? 'Free procedural preview · shapes and functions are illustrative, not verified.'
     : projectInfo?.notes
       ? 'Based on notes you added to this project.'
       : importedFile
@@ -617,7 +943,7 @@ function showHowPanel(force) {
   const open = force == null ? $('#howPanel').classList.contains('hidden') : force;
   if (open && partDetailMode) closePartView();
   $('#howPanel').classList.toggle('hidden', !open);
-  guideAuto = !!open && engineMotion && !importedFile;
+  guideAuto = !!open && engineMotion && !importedFile && !projectInfo?.generator;
   if (open) updateGuide(guideStep);
   if (!open && window.speechSynthesis) window.speechSynthesis.cancel();
 }
@@ -648,9 +974,10 @@ function speakGuideStep() {
 function syncSoundButton() {
   const button = $('#soundButton');
   button.classList.toggle('active', soundEnabled);
-  const label = importedFile && !objectAudio ? 'Add sound' : soundEnabled ? 'Sound on' : 'Sound';
+  const needsFile = (importedFile || projectInfo?.generator) && !objectAudio;
+  const label = needsFile ? 'Add sound' : soundEnabled ? 'Sound on' : 'Sound';
   button.querySelector('span').textContent = label;
-  button.title = importedFile && !objectAudio
+  button.title = needsFile
     ? 'Attach a sound file to this model'
     : 'Sound plays while model motion is running';
 }
@@ -696,7 +1023,7 @@ function syncObjectSound() {
   }
   if (audioContext && engineAudioGain) {
     if (audioContext.state === 'suspended' && soundEnabled) audioContext.resume().catch(() => {});
-    const target = soundEnabled && engineMotion && !importedFile ? 0.12 : 0;
+    const target = soundEnabled && engineMotion && !importedFile && !projectInfo?.generator ? 0.12 : 0;
     engineAudioGain.gain.setTargetAtTime(target, audioContext.currentTime, 0.22);
     const speed = 1 + throttle * 0.72;
     engineOscillators.forEach((oscillator, index) => oscillator.frequency.setTargetAtTime([46, 92, 138][index] * speed, audioContext.currentTime, 0.12));
@@ -722,14 +1049,14 @@ function setModelReady(ready) {
 function openProjectDialog() {
   projectAnalysis = null;
   referenceFiles = [];
-  $('#projectNameInput').value = '';
   $('#projectBriefInput').value = '';
   $('#referenceFilesInput').value = '';
   $('#referenceFileLabel').textContent = 'Add reference images';
-  $('#referenceStatus').textContent = 'Images are sent only after you choose Analyze. Gemini setup is optional.';
+  $('#referenceStatus').textContent = 'Nothing is uploaded or sent to a service.';
   $('#analysisResult').classList.add('hidden');
   $('#analysisResult').textContent = '';
   $('#projectOverlay').classList.remove('hidden');
+  $('#projectBriefInput').focus();
 }
 
 function closeProjectDialog() {
@@ -782,31 +1109,8 @@ async function analyzeReferenceImages() {
     $('#referenceStatus').textContent = error.message || 'Could not analyze these images.';
   } finally {
     button.disabled = false;
-    button.textContent = 'Analyze images with Gemini';
+  button.textContent = 'Analyze selected images';
   }
-}
-
-function createWorkspace() {
-  const name = $('#projectNameInput').value.trim();
-  const notes = $('#projectBriefInput').value.trim();
-  if (!name && !notes && !referenceFiles.length && !projectAnalysis) {
-    $('#referenceStatus').textContent = 'Add an object name, a short description, or reference images first.';
-    return;
-  }
-  projectInfo = { name: name || projectAnalysis?.subject || 'Untitled object', notes };
-  if (handTracking) stopHandTracking(false);
-  showHowPanel(false);
-  closePartView();
-  setMotion(false);
-  setModelReady(false);
-  $('#sceneTitle').textContent = projectInfo.name.toUpperCase();
-  $('#sceneType').textContent = 'NEW OBJECT';
-  $('#sceneSubtitle').textContent = 'Add a 3D model or prepare references';
-  $('#emptyProjectTitle').textContent = projectInfo.name;
-  $('#emptyProjectText').textContent = projectAnalysis
-    ? 'Gemini found ' + (projectAnalysis.components?.length || 0) + ' candidate parts. These image-based suggestions are not 3D geometry. Import a GLB to explore the object.'
-    : 'Your notes and references are ready. Add a GLB model to explore the object in 3D; this workspace does not generate geometry from photos or text yet.';
-  closeProjectDialog();
 }
 
 function returnToDemo() {
@@ -1015,10 +1319,12 @@ function animate() {
   if (engineMotion) {
     engineTime += delta * (2.8 + throttle * 5.2);
     if (modelMixer) modelMixer.update(delta * (1 + throttle * 1.85));
-    if (!importedFile) {
+    if (!importedFile && !projectInfo?.generator) {
       const crank = geometryById.get('crank');
       if (crank) crank.rotation.x += delta * (1.2 + throttle * 2.2);
       for (const item of pistonSliders) item.slider.position.y = item.homeY + Math.sin(engineTime + item.phase) * (0.105 + throttle * 0.035);
+    } else if (projectInfo?.generator) {
+      modelRoot.rotation.y += delta * (0.16 + throttle * 0.3);
     } else if (!modelActions.length) {
       modelRoot.rotation.y += delta * (0.22 + throttle * 0.48);
     }
@@ -1064,10 +1370,10 @@ function setMotion(value) {
   }
   $('#motionButton').classList.toggle('active', value);
   $('#motionButton span').textContent = value ? 'Pause' : 'Run model';
-  const runningDetail = modelActions.length ? 'Playing animation from the GLB' : importedFile ? 'Showcase turntable · visual motion only' : 'Mechanism animation · not a physics simulation';
+  const runningDetail = modelActions.length ? 'Playing animation from the GLB' : projectInfo?.generator ? 'Local preview turntable · visual motion only' : importedFile ? 'Showcase turntable · visual motion only' : 'Mechanism animation · not a physics simulation';
   updateStatus(value ? 'Motion playing' : (exploded ? 'Assembly exploded' : 'Model ready'), value ? runningDetail : 'Ready to explore');
   syncObjectSound();
-  if (value && !importedFile && $('#howPanel').classList.contains('hidden') === false) guideAuto = true;
+  if (value && !importedFile && !projectInfo?.generator && $('#howPanel').classList.contains('hidden') === false) guideAuto = true;
   else if (!value) guideAuto = false;
 }
 
@@ -1115,6 +1421,7 @@ async function importModel(file) {
     const gltf = await new Promise((resolve, reject) => loader.parse(buffer, '', resolve, reject));
     if (!gltf.scene) throw new Error('No scene was found in this GLB.');
     clearObjectAudio();
+    if (projectInfo?.generator === 'local-procedural') projectInfo = null;
     modelRoot.clear();
     geometryById.clear();
     components.length = 0;
@@ -1492,13 +1799,13 @@ function recenterView() {
 }
 
 function toggleSound() {
-  if (importedFile && !objectAudio) {
+  if ((importedFile || projectInfo?.generator) && !objectAudio) {
     $('#soundFileInput').click();
     return;
   }
   soundEnabled = !soundEnabled;
-  if (soundEnabled && !importedFile) createEngineSound();
-  if (soundEnabled && !importedFile && !audioContext) {
+  if (soundEnabled && !importedFile && !projectInfo?.generator) createEngineSound();
+  if (soundEnabled && !importedFile && !projectInfo?.generator && !audioContext) {
     soundEnabled = false;
     showToast('Audio playback is not available in this browser.', true);
   } else showToast(soundEnabled ? 'Model sound enabled' : 'Model sound muted');
@@ -1542,19 +1849,28 @@ $('#closeProjectScrim').addEventListener('click', closeProjectDialog);
 $('#chooseModelButton').addEventListener('click', () => { closeProjectDialog(); $('#modelFileInput').click(); });
 $('#emptyImportButton').addEventListener('click', () => $('#modelFileInput').click());
 $('#emptyDemoButton').addEventListener('click', returnToDemo);
-$('#createWorkspaceButton').addEventListener('click', createWorkspace);
+$('#generateObjectButton').addEventListener('click', () => generateLocalObject($('#projectBriefInput').value));
+document.querySelectorAll('.prompt-examples [data-prompt]').forEach((button) => {
+  button.addEventListener('click', () => {
+    $('#projectBriefInput').value = button.dataset.prompt;
+    $('#projectBriefInput').focus();
+  });
+});
+$('#projectBriefInput').addEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') generateLocalObject(event.currentTarget.value);
+});
 $('#analyzeReferencesButton').addEventListener('click', analyzeReferenceImages);
 $('#referenceFilesInput').addEventListener('change', (event) => {
   referenceFiles = [...(event.target.files || [])];
   $('#referenceFileLabel').textContent = referenceFiles.length
     ? referenceFiles.length + ' image' + (referenceFiles.length === 1 ? '' : 's') + ' selected'
     : 'Add reference images';
-  if (referenceFiles.length) $('#referenceStatus').textContent = 'Selected locally · choose Analyze to send these images to Gemini.';
+  if (referenceFiles.length) $('#referenceStatus').textContent = 'Selected locally · these images are only sent after you click Analyze.';
 });
 $('#resetButton').addEventListener('click', () => {
   if (projectAwaitingModel) { returnToDemo(); return; }
   closePartView();
-  if (importedFile) {
+  if (importedFile || projectInfo?.generator) {
     modelRoot.rotation.set(0, 0, 0);
     for (const item of components) {
       const group = geometryById.get(item.id);

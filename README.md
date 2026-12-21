@@ -12,9 +12,9 @@ Open `http://127.0.0.1:4173`.
 
 ## Create or open an object
 
-Choose **Open 3D model** for a local `.glb`, or **New object** to name a workspace, add notes, and select reference images. A workspace can be created before a model is available; the viewer then waits for a GLB.
+Choose **New object**, describe what you want, then click **Generate free preview**. The built-in local composer uses Three.js shapes and needs no API key, upload, or network call. It makes illustrative previews for common objects such as cars, chairs, tables, lamps, phones, laptops, houses, plants, robots, gears, bicycles, and airplanes. Other prompts get a generic concept form. It is not a detailed arbitrary text-to-mesh model, and dimensions, part functions, and motion are not engineering-accurate.
 
-The optional Gemini reference analysis proposes visible components from PNG, JPG, or WEBP images. It does not generate 3D geometry. Images are sent only after **Analyze images with Gemini** is pressed. To start the local gateway, install the backend requirements, add a server-side key to `.env`, then run:
+Choose **Open 3D model** when you already have a `.glb`. The optional reference-image analysis proposes visible components from PNG, JPG, or WEBP images; it does not change or generate the preview. Images are sent only after **Analyze selected images** is pressed. To start the local analysis gateway, install the backend requirements, add a server-side Gemini key to `.env`, then run:
 
 ```sh
 uvicorn backend.app:app --host 127.0.0.1 --port 8000
@@ -33,4 +33,4 @@ Camera frames are processed in the browser and are not recorded or sent to the a
 
 ## Limits
 
-Photo or text to mesh generation is not implemented. Imported model parts follow the GLB's top-level hierarchy; unknown names and units remain unknown. Imported animation clips play when present; a model without clips gets presentation turntable motion. The built-in V8 animation and sound are illustrative, not an engineering simulation or a recording of a specific engine.
+The free composer is procedural and supports a finite set of common shapes. Arbitrary high-detail text-to-3D generation needs a separate local model and suitable GPU hardware, or an external service. Imported model parts follow the GLB's top-level hierarchy; unknown names and units remain unknown. Imported animation clips play when present; a model without clips gets presentation turntable motion. The built-in V8 animation and sound are illustrative, not an engineering simulation or a recording of a specific engine.

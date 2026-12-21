@@ -105,15 +105,25 @@
       <section class="project-overlay hidden" id="projectOverlay" role="dialog" aria-modal="true" aria-labelledby="projectDialogTitle">
         <button class="project-scrim" id="closeProjectScrim" aria-label="Close new object dialog"></button>
         <div class="project-dialog">
-          <div class="project-dialog-head"><div><span class="project-eyebrow">START WITH YOUR OBJECT</span><h2 id="projectDialogTitle">Create a workspace</h2><p>Load a model now, or prepare a project from notes and reference images.</p></div><button id="closeProjectButton" aria-label="Close dialog" title="Close dialog"><svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div>
-          <div class="project-name-field"><label for="projectNameInput">OBJECT NAME</label><input id="projectNameInput" type="text" maxlength="80" placeholder="For example: desk lamp" /></div>
-          <div class="project-choices">
-            <article class="project-choice model-choice"><div class="choice-icon"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 5v8l9 5 9-5V8m-9 5v8"/></svg></div><h3>Open a 3D model</h3><p>Load a `.glb` to explore, inspect parts, animate, and use gestures.</p><button id="chooseModelButton">Choose GLB file</button></article>
-            <article class="project-choice reference-choice"><div class="choice-icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg></div><h3>Start from references</h3><p>Add a description and photos. Image analysis can suggest visible parts; it will not build a mesh.</p><label class="reference-drop" for="referenceFilesInput"><svg viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg><span id="referenceFileLabel">Add reference images</span></label><input type="file" id="referenceFilesInput" accept="image/png,image/jpeg,image/webp" multiple hidden /><textarea id="projectBriefInput" rows="3" maxlength="1200" placeholder="What is this object, and how should it work? Add any details you know."></textarea></article>
+          <div class="project-dialog-head"><div><span class="project-eyebrow">FREE · BUILT IN · NO FILE REQUIRED</span><h2 id="projectDialogTitle">Describe an object</h2><p>Type an idea and create a quick 3D concept preview with one click.</p></div><button id="closeProjectButton" aria-label="Close dialog" title="Close dialog"><svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div>
+          <div class="project-name-field"><label for="projectBriefInput">WHAT SHOULD I MAKE?</label><textarea id="projectBriefInput" rows="4" maxlength="1200" placeholder="A red desk lamp with a round base, thin arm, and a wide shade…"></textarea></div>
+          <div class="prompt-examples" aria-label="Example prompts">
+            <button type="button" data-prompt="A red desk lamp with a round base and a wide shade">Desk lamp</button>
+            <button type="button" data-prompt="A small blue robot with a square head and two arms">Robot</button>
+            <button type="button" data-prompt="A wooden chair with four legs and a tall back">Chair</button>
+            <button type="button" data-prompt="A silver sports car with four wheels">Car</button>
           </div>
-          <div class="project-analysis-row"><button class="analysis-button" id="analyzeReferencesButton">Analyze images with Gemini</button><span id="referenceStatus">Images are sent only after you choose Analyze. Gemini setup is optional.</span></div>
+          <p class="local-builder-note">Free local concept geometry · common object shapes are approximated · not a detailed or engineering-accurate mesh.</p>
+          <details class="advanced-reference">
+            <summary>Reference images · optional analysis only</summary>
+            <label class="reference-drop" for="referenceFilesInput"><svg viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg><span id="referenceFileLabel">Add reference images</span></label>
+            <input type="file" id="referenceFilesInput" accept="image/png,image/jpeg,image/webp" multiple hidden />
+            <button class="analysis-button" id="analyzeReferencesButton">Analyze selected images</button>
+            <span class="advanced-reference-note">Analysis can suggest visible parts. It does not generate or alter the preview.</span>
+          </details>
+          <div class="project-analysis-row"><span id="referenceStatus" role="status">Nothing is uploaded or sent to a service.</span></div>
           <div class="analysis-result hidden" id="analysisResult" aria-live="polite"></div>
-          <div class="project-dialog-foot"><span>Projects and notes stay in this browser for this session.</span><button class="create-workspace-button" id="createWorkspaceButton">Create workspace</button></div>
+          <div class="project-dialog-foot"><button class="model-link-button" id="chooseModelButton">Have a GLB? Open it instead</button><button class="create-workspace-button" id="generateObjectButton">Generate free preview</button></div>
         </div>
       </section>
     </main>
