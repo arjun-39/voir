@@ -8,12 +8,13 @@ const canvas = $('#sceneCanvas');
 const video = $('#handVideo');
 const handCanvas = $('#gestureLandmarks');
 const handCursor = $('#handCursor');
+const cameraBackdrop = $('#cameraBackdrop');
 const gestureHud = $('#gestureHud');
 const cameraLoading = $('#cameraLoading');
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x05070a);
-scene.fog = new THREE.FogExp2(0x05070a, 0.02);
+scene.background = null;
+scene.fog = null;
 const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
 camera.position.set(5.2, 3.1, 6.2);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -153,7 +154,9 @@ let audioContext = null;
 let engineAudioGain = null;
 let engineAudioFilter = null;
 let engineOscillators = [];
+let soundFrequencies = [46, 92, 138];
 let lastAudioUpdate = 0;
+let highlightedGesture = '';
 let lastFrame = performance.now();
 let toastTimer = 0;
 let pointerDown = null;
@@ -1396,37 +1399,85 @@ function speakGuideStep() {
 function syncSoundButton() {
   const button = $('#soundButton');
   button.classList.toggle('active', soundEnabled);
-  const needsFile = (importedFile || projectInfo?.generator) && !objectAudio;
-  const label = needsFile ? 'Add sound' : soundEnabled ? 'Sound on' : 'Sound';
-  button.querySelector('span').textContent = label;
-  button.title = needsFile
-    ? 'Attach a sound file to this model'
-    : 'Sound plays while model motion is running';
+  button.querySelector('span').textContent = soundEnabled ? 'Sound on' : 'Sound';
+  button.title = objectAudio
+    ? 'Play or mute your sound recording'
+    : 'Play or mute an illustrative sound for this object';
 }
 
-function createEngineSound() {
+function soundProfileForObject() {
+  const description = [projectInfo?.name, projectInfo?.notes, projectInfo?.category, importedFile?.name, ...components.map((part) => part.name)].filter(Boolean).join(' ').toLowerCase();
+  if (/human|body|heart|blood|medical|anatom|person/.test(description)) return { label: 'heartbeat and breath', frequencies: [34, 48, 67], waveform: 'sine', filter: 180, pulse: 1.15, noise: 260 };
+  if (/dam|water|river|ocean|waterfall|hydro/.test(description)) return { label: 'flowing water', frequencies: [55, 110, 165], waveform: 'sine', filter: 360, noise: 620 };
+  if (/reactor|nuclear|power plant|turbine|factory|industrial|generator/.test(description)) return { label: 'plant and turbine hum', frequencies: [49, 98, 196], waveform: 'triangle', filter: 420, pulse: 0.36, noise: 740 };
+  if (/car|engine|motor|vehicle|aircraft|airplane|plane|drone|helicopter|boat/.test(description)) return { label: 'motor rumble', frequencies: [46, 92, 138], waveform: 'sawtooth', filter: 240, pulse: 0.7, noise: 340 };
+  if (/robot|computer|device|electronic|phone|camera|machine/.test(description)) return { label: 'servo and electronic hum', frequencies: [165, 330, 495], waveform: 'triangle', filter: 720, pulse: 0.48, noise: 980 };
+  return { label: 'soft object ambience', frequencies: [58, 116, 174], waveform: 'sine', filter: 320, pulse: 0.42, noise: 480 };
+}
+
+function createObjectSound() {
   const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-  if (audioContext || !AudioContextClass) return;
+  if (audioContext || !AudioContextClass) return !!audioContext;
   audioContext = new AudioContextClass();
+  const profile = soundProfileForObject();
+  soundFrequencies = profile.frequencies;
   engineAudioFilter = audioContext.createBiquadFilter();
   engineAudioFilter.type = 'lowpass';
-  engineAudioFilter.frequency.value = 220;
+  engineAudioFilter.frequency.value = profile.filter;
   engineAudioFilter.Q.value = 0.7;
   engineAudioGain = audioContext.createGain();
   engineAudioGain.gain.value = 0;
   engineAudioFilter.connect(engineAudioGain);
   engineAudioGain.connect(audioContext.destination);
-  for (const [frequency, type, volume] of [[46, 'sawtooth', 0.045], [92, 'triangle', 0.022], [138, 'sawtooth', 0.012]]) {
+  for (const [index, frequency] of profile.frequencies.entries()) {
     const oscillator = audioContext.createOscillator();
     const gain = audioContext.createGain();
-    oscillator.type = type;
+    oscillator.type = index === 1 ? 'triangle' : profile.waveform;
     oscillator.frequency.value = frequency;
-    gain.gain.value = volume;
+    gain.gain.value = [0.035, 0.018, 0.009][index];
     oscillator.connect(gain);
     gain.connect(engineAudioFilter);
     oscillator.start();
     engineOscillators.push(oscillator);
   }
+  if (profile.noise) {
+    const frameCount = audioContext.sampleRate;
+    const buffer = audioContext.createBuffer(1, frameCount, audioContext.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let index = 0; index < frameCount; index++) samples[index] = (Math.random() * 2 - 1) * 0.7;
+    const noise = audioContext.createBufferSource();
+    const filter = audioContext.createBiquadFilter();
+    const gain = audioContext.createGain();
+    noise.buffer = buffer;
+    noise.loop = true;
+    filter.type = profile.label === 'flowing water' ? 'lowpass' : 'bandpass';
+    filter.frequency.value = profile.noise;
+    filter.Q.value = 0.58;
+    gain.gain.value = profile.label === 'flowing water' ? 0.09 : 0.024;
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(engineAudioGain);
+    noise.start();
+    engineOscillators.push(noise);
+  }
+  const pulse = audioContext.createOscillator();
+  const pulseDepth = audioContext.createGain();
+  pulse.type = 'sine';
+  pulse.frequency.value = profile.pulse || 0.42;
+  pulseDepth.gain.value = profile.pulse ? 95 : 32;
+  pulse.connect(pulseDepth);
+  pulseDepth.connect(engineAudioFilter.frequency);
+  pulse.start();
+  engineOscillators.push(pulse);
+  return true;
+}
+
+function clearGeneratedSound() {
+  if (audioContext) audioContext.close().catch(() => {});
+  audioContext = null;
+  engineAudioGain = null;
+  engineAudioFilter = null;
+  engineOscillators = [];
 }
 
 function clearObjectAudio() {
@@ -1434,21 +1485,22 @@ function clearObjectAudio() {
   objectAudio = null;
   if (objectAudioUrl) URL.revokeObjectURL(objectAudioUrl);
   objectAudioUrl = null;
+  clearGeneratedSound();
   soundEnabled = false;
   syncObjectSound();
 }
 
 function syncObjectSound() {
   if (objectAudio) {
-    if (soundEnabled && engineMotion) objectAudio.play().catch(() => {});
+    if (soundEnabled) objectAudio.play().catch(() => {});
     else objectAudio.pause();
   }
   if (audioContext && engineAudioGain) {
     if (audioContext.state === 'suspended' && soundEnabled) audioContext.resume().catch(() => {});
-    const target = soundEnabled && engineMotion && !importedFile && !projectInfo?.generator ? 0.12 : 0;
+    const target = soundEnabled ? 0.12 : 0;
     engineAudioGain.gain.setTargetAtTime(target, audioContext.currentTime, 0.22);
-    const speed = 1 + throttle * 0.72;
-    engineOscillators.forEach((oscillator, index) => oscillator.frequency.setTargetAtTime([46, 92, 138][index] * speed, audioContext.currentTime, 0.12));
+    const speed = 1 + throttle * 0.78 + (engineMotion ? 0.12 : 0);
+    engineOscillators.slice(0, 3).forEach((oscillator, index) => oscillator.frequency.setTargetAtTime(soundFrequencies[index] * speed, audioContext.currentTime, 0.09));
   }
   syncSoundButton();
 }
@@ -1459,7 +1511,7 @@ function setModelReady(ready) {
   modelRoot.visible = ready;
   controls.enabled = ready;
   $('#emptyProject').classList.toggle('hidden', ready);
-  for (const id of ['gestureButton', 'explodeButton', 'hologramButton', 'motionButton', 'xrayButton', 'soundButton', 'moreControlsButton']) $( '#' + id).disabled = !ready;
+  for (const id of ['gestureButton', 'explodeButton', 'hologramButton', 'motionButton', 'xrayButton', 'soundButton', 'customSoundButton', 'moreControlsButton']) $( '#' + id).disabled = !ready;
   if (!ready) {
     $('#partCount').textContent = 'NO MODEL';
     $('#sceneStatus').classList.add('is-imported');
@@ -1749,13 +1801,13 @@ function animate() {
       if (nextGuideStep !== guideStep) updateGuide(nextGuideStep);
     }
   } else {
-    if (throttle) throttle = 0;
+    if (throttle && !soundEnabled) throttle = 0;
     warm.intensity += (22 - warm.intensity) * delta * 0.8;
   }
-  if (audioContext && engineAudioGain && soundEnabled && engineMotion && now - lastAudioUpdate > 150) {
+  if (audioContext && engineAudioGain && soundEnabled && now - lastAudioUpdate > 90) {
     lastAudioUpdate = now;
-    const speed = 1 + throttle * 0.72;
-    engineOscillators.forEach((oscillator, index) => oscillator.frequency.setTargetAtTime([46, 92, 138][index] * speed, audioContext.currentTime, 0.12));
+    const speed = 1 + throttle * 0.78 + (engineMotion ? 0.12 : 0);
+    engineOscillators.slice(0, 3).forEach((oscillator, index) => oscillator.frequency.setTargetAtTime(soundFrequencies[index] * speed, audioContext.currentTime, 0.09));
   }
   halo.rotation.z += delta * 0.055;
   haloTwo.rotation.y -= delta * 0.035;
@@ -1904,28 +1956,45 @@ async function importModel(file) {
 function setGestureMode(active, message) {
   if (active && projectAwaitingModel) return;
   experience.classList.toggle('gesture-active', active);
+  cameraBackdrop.classList.toggle('hidden', !active);
   gestureHud.classList.toggle('hidden', !active);
   $('#gestureButton').classList.toggle('active', active);
   $('#gestureButton span:nth-child(2)').textContent = active ? 'Gesture active' : 'Gesture mode';
+  if (!active) setGestureCue('', '');
   if (message) $('#gestureText').textContent = message;
   if (active) updateStatus('Waiting for hands', 'Show one or both hands');
   else if (!exploded) updateStatus('Model ready', 'Ready to explore');
+}
+function setGestureCue(action, message) {
+  if (highlightedGesture !== action) {
+    document.querySelectorAll('.gesture-tile.is-active').forEach((tile) => tile.classList.remove('is-active'));
+    const tile = action ? document.querySelector(`.gesture-tile[data-gesture="${action}"]`) : null;
+    if (tile) tile.classList.add('is-active');
+    highlightedGesture = action || '';
+  }
+  if (message && $('#gestureText').textContent !== message) $('#gestureText').textContent = message;
 }
 async function startHandTracking() {
   const button = $('#gestureButton');
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access is not available in this browser.');
   button.disabled = true;
   setGestureMode(true, 'Starting hand tracking…');
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } } });
   video.srcObject = stream;
   try {
     await video.play();
     const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/+esm');
     const fileset = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/wasm');
-    const recognizer = await vision.GestureRecognizer.createFromOptions(fileset, {
+    const recognizerOptions = {
       baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task', delegate: 'GPU' },
       runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.57, minHandPresenceConfidence: 0.54, minTrackingConfidence: 0.52,
-    });
+    };
+    let recognizer;
+    try { recognizer = await vision.GestureRecognizer.createFromOptions(fileset, recognizerOptions); }
+    catch (gpuError) {
+      recognizerOptions.baseOptions.delegate = 'CPU';
+      recognizer = await vision.GestureRecognizer.createFromOptions(fileset, recognizerOptions);
+    }
     handTracking = {
       stream, recognizer, running: true, previousSpan: null, previousMidpoint: null,
       lastPinch: false, rotatePoint: null, hoveredId: null,
@@ -1934,7 +2003,7 @@ async function startHandTracking() {
     };
     cameraLoading.classList.add('ready');
     button.disabled = false;
-    $('#gestureText').textContent = 'Tracking ready · move your hands into view';
+    setGestureCue('', 'Tracking ready · move your hands into view');
     updateStatus('Hand tracking live', 'Local camera tracking active');
     trackHands(handTracking);
   } catch (error) {
@@ -1973,7 +2042,7 @@ function drawHands(hands) {
   for (const landmarks of hands) {
     ctx.beginPath();
     ctx.strokeStyle = 'rgba(112,255,222,.94)';
-    ctx.lineWidth = Math.max(1.7, width * 0.004);
+    ctx.lineWidth = Math.max(1.8 * ratio, Math.min(3.4 * ratio, width * 0.0022));
     ctx.shadowColor = '#45efda';
     ctx.shadowBlur = 8 * ratio;
     for (const pair of handConnections) {
@@ -1987,11 +2056,38 @@ function drawHands(hands) {
     landmarks.forEach((point, index) => {
       ctx.beginPath();
       ctx.fillStyle = [4,8,12,16,20].includes(index) ? '#f5fff5' : '#7cf5d9';
-      ctx.arc(point.x * width, point.y * height, Math.max(2, width * 0.006), 0, Math.PI * 2);
+      ctx.arc(point.x * width, point.y * height, Math.max(2 * ratio, Math.min(4.5 * ratio, width * 0.0025)), 0, Math.PI * 2);
       ctx.fill();
     });
   }
 }
+function handleDiscreteGesture(state, label, isPinching) {
+  const commands = {
+    Thumb_Up: { action: 'sound', message: 'Thumbs up · object sound on', run: () => setSoundEnabled(true, 'Object sound on') },
+    Thumb_Down: { action: 'sound', message: 'Thumbs down · object sound off', run: () => setSoundEnabled(false, 'Object sound off') },
+    Victory: { action: 'hologram', message: 'Peace sign · hologram view', run: () => setHologram() },
+  };
+  const command = !isPinching ? commands[label] : null;
+  if (!command) {
+    state.commandCandidate = null;
+    state.commandFired = false;
+    return false;
+  }
+  const now = performance.now();
+  if (state.commandCandidate !== label) {
+    state.commandCandidate = label;
+    state.commandCandidateSince = now;
+    state.commandFired = false;
+  }
+  if (!state.commandFired && now - state.commandCandidateSince > 240 && now >= (state.commandCooldownUntil || 0)) {
+    command.run();
+    state.commandFired = true;
+    state.commandCooldownUntil = now + 700;
+  }
+  setGestureCue(command.action, state.commandFired ? command.message : `Hold ${label === 'Victory' ? 'a peace sign' : label === 'Thumb_Up' ? 'thumbs up' : 'thumbs down'} briefly`);
+  return true;
+}
+
 function processGestures(result, state) {
   const rawHands = result.landmarks || [];
   if (!rawHands.length) {
@@ -2013,7 +2109,9 @@ function processGestures(result, state) {
     state.snapDisabled = false;
     throttle = 0;
     handCursor.classList.remove('visible', 'pinch');
-    $('#gestureText').textContent = 'Show your hands to begin';
+    state.commandCandidate = null;
+    state.commandFired = false;
+    setGestureCue('', 'Show your hands to begin');
     return;
   }
   state.filteredHands ||= new Map();
@@ -2029,7 +2127,7 @@ function processGestures(result, state) {
         const dx = point.x - prior.x;
         const dy = point.y - prior.y;
         const distance = Math.hypot(dx, dy);
-        const alpha = THREE.MathUtils.clamp(0.56 + distance * 3.2, 0.56, 0.9);
+        const alpha = THREE.MathUtils.clamp(0.68 + distance * 4.0, 0.68, 0.94);
         return {
           x: prior.x + dx * alpha,
           y: prior.y + dy * alpha,
@@ -2059,6 +2157,12 @@ function processGestures(result, state) {
   const pinches = hands.map((points, index) => isPinch(points, index));
   const labels = hands.map((_, index) => category(index));
 
+  if (hands.length === 1 && handleDiscreteGesture(state, labels[0], pinches[0])) return;
+  if (hands.length > 1) {
+    state.commandCandidate = null;
+    state.commandFired = false;
+  }
+
   if (hands.length > 1 && labels.slice(0, 2).every((label) => label === 'Open_Palm')) {
     state.fistSpanStart = null;
     if (!state.openPalmsSince) state.openPalmsSince = performance.now();
@@ -2071,7 +2175,7 @@ function processGestures(result, state) {
     state.lastPinch = false;
     state.rotatePoint = null;
     handCursor.classList.remove('visible', 'pinch');
-    $('#gestureText').textContent = state.frameGestureTriggered ? 'Model framed · lower your hands to finish' : 'Hold both open hands to frame the model';
+    setGestureCue('frame', state.frameGestureTriggered ? 'Model framed · lower your hands to finish' : 'Hold both open hands to frame the model');
     return;
   }
   state.openPalmsSince = 0;
@@ -2090,7 +2194,7 @@ function processGestures(result, state) {
     state.lastPinch = false;
     state.rotatePoint = null;
     handCursor.classList.remove('visible', 'pinch');
-    $('#gestureText').textContent = exploded ? 'Bring both fists together to assemble' : 'Pull both fists apart to explode';
+    setGestureCue('explode', exploded ? 'Bring both fists together to assemble' : 'Pull both fists apart to explode');
     return;
   }
   state.fistSpanStart = null;
@@ -2104,7 +2208,7 @@ function processGestures(result, state) {
     if (state.previousSpan != null && state.previousMidpoint) {
       const delta = span - state.previousSpan;
       const vector = camera.position.clone().sub(controls.target);
-      vector.multiplyScalar(THREE.MathUtils.clamp(1 - delta * 1.7, 0.92, 1.08));
+      vector.multiplyScalar(THREE.MathUtils.clamp(1 - delta * 2.1, 0.88, 1.12));
       const worldScale = camera.position.distanceTo(controls.target) * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       const move = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).multiplyScalar(-(midpoint.x - state.previousMidpoint.x) * worldScale * camera.aspect);
       move.add(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).multiplyScalar((midpoint.y - state.previousMidpoint.y) * worldScale));
@@ -2117,7 +2221,7 @@ function processGestures(result, state) {
     state.lastPinch = false;
     state.rotatePoint = null;
     handCursor.classList.remove('visible', 'pinch');
-    $('#gestureText').textContent = 'Two pinches · move the model or spread to scale';
+    setGestureCue('move', 'Two pinches · move the model or spread to scale');
     return;
   }
   state.previousSpan = null;
@@ -2140,13 +2244,13 @@ function processGestures(result, state) {
   };
 
   if (pinch) {
-    if (engineMotion && handedness(primaryIndex >= 0 ? primaryIndex : 0) === 'Left') {
+    if ((engineMotion || soundEnabled) && handedness(primaryIndex >= 0 ? primaryIndex : 0) === 'Left') {
       throttle = THREE.MathUtils.clamp(1 - point.y, 0, 1);
       placeCursor(true);
       state.snapDisabled = true;
       state.lastPinch = true;
       state.rotatePoint = null;
-      $('#gestureText').textContent = 'Left pinch · raise to speed up the animation';
+      setGestureCue('speed', 'Left pinch · raise or lower to change speed');
       return;
     }
     throttle = 0;
@@ -2171,9 +2275,9 @@ function processGestures(result, state) {
     }
     state.rotatePoint = point;
     state.lastPinch = true;
-    $('#gestureText').textContent = partDetailMode
+    setGestureCue('rotate', partDetailMode
       ? 'Pinch and move · turn ' + (components.find((item) => item.id === selectedId)?.name || 'the component')
-      : 'Pinch and move · rotate the model';
+      : 'Pinch and move · rotate the model');
     return;
   }
 
@@ -2183,6 +2287,7 @@ function processGestures(result, state) {
     if (!state.snapDisabled && !state.pinchMoved && !state.hoveredId && !partDetailMode && elapsed <= 260 && performance.now() >= (state.motionCooldownUntil || 0)) {
       setMotion(!engineMotion);
       state.motionCooldownUntil = performance.now() + 850;
+      setGestureCue('motion', engineMotion ? 'Quick pinch · model running' : 'Quick pinch · model paused');
     }
     state.pinchStartTime = 0;
     state.pinchStartPoint = null;
@@ -2205,14 +2310,14 @@ function processGestures(result, state) {
       state.hoverCandidateSince = performance.now();
       state.hoveredId = null;
     }
-    $('#gestureText').textContent = state.hoveredId ? 'Part held · pinch to open details' : candidate ? 'Hold your open hand on a part' : 'Open your hand over a part, then pinch';
+    setGestureCue('inspect', state.hoveredId ? 'Part held · pinch to open details' : candidate ? 'Hold your open hand on a part' : 'Open your hand over a part, then pinch');
     return;
   }
   state.hoveredId = null;
   state.hoverCandidate = null;
   handCursor.classList.remove('visible', 'pinch');
-  if (hands.length > 1) $('#gestureText').textContent = 'Pinch with both hands to move and zoom';
-  else $('#gestureText').textContent = 'Pinch to rotate · open your hand over a part to inspect';
+  if (hands.length > 1) setGestureCue('move', 'Pinch with both hands to move and zoom');
+  else setGestureCue('', 'Pinch to rotate · open your hand over a part to inspect');
 }
 function stopHandTracking(announce) {
   if (handTracking) {
@@ -2223,6 +2328,7 @@ function stopHandTracking(announce) {
     handTracking = null;
   }
   video.srcObject = null;
+  cameraBackdrop.classList.add('hidden');
   cameraLoading.classList.remove('ready');
   drawHands([]);
   handCursor.classList.remove('visible', 'pinch');
@@ -2245,18 +2351,28 @@ function recenterView() {
   showToast('View recentered');
 }
 
-function toggleSound() {
-  if ((importedFile || projectInfo?.generator) && !objectAudio) {
-    $('#soundFileInput').click();
-    return;
+function setSoundEnabled(value, feedback = '') {
+  if (value && !objectAudio) {
+    let available = false;
+    try { available = createObjectSound(); } catch (error) { available = false; }
+    if (!available) {
+      soundEnabled = false;
+      syncSoundButton();
+      showToast('Audio playback is not available in this browser.', true);
+      return false;
+    }
   }
-  soundEnabled = !soundEnabled;
-  if (soundEnabled && !importedFile && !projectInfo?.generator) createEngineSound();
-  if (soundEnabled && !importedFile && !projectInfo?.generator && !audioContext) {
-    soundEnabled = false;
-    showToast('Audio playback is not available in this browser.', true);
-  } else showToast(soundEnabled ? 'Model sound enabled' : 'Model sound muted');
+  soundEnabled = value;
+  if (!value) throttle = 0;
   syncObjectSound();
+  if (feedback) showToast(feedback);
+  else if (value) showToast('Illustrative ' + soundProfileForObject().label + ' · use How it works for narration');
+  else showToast('Object sound muted');
+  return true;
+}
+
+function toggleSound() {
+  setSoundEnabled(!soundEnabled);
 }
 
 $('#gestureButton').addEventListener('click', async () => {
@@ -2271,12 +2387,13 @@ $('#hologramButton').addEventListener('click', () => setHologram());
 $('#motionButton').addEventListener('click', () => setMotion(!engineMotion));
 $('#xrayButton').addEventListener('click', () => setXray());
 $('#soundButton').addEventListener('click', toggleSound);
+$('#customSoundButton').addEventListener('click', () => $('#soundFileInput').click());
 $('#moreControlsButton').addEventListener('click', () => {
   const open = $('#moreControls').classList.contains('hidden');
   $('#moreControls').classList.toggle('hidden', !open);
   $('#moreControlsButton').setAttribute('aria-expanded', String(open));
 });
-for (const id of ['hologramButton', 'xrayButton', 'soundButton']) {
+for (const id of ['hologramButton', 'xrayButton', 'soundButton', 'customSoundButton']) {
   $('#' + id).addEventListener('click', () => {
     $('#moreControls').classList.add('hidden');
     $('#moreControlsButton').setAttribute('aria-expanded', 'false');
@@ -2292,13 +2409,14 @@ $('#soundFileInput').addEventListener('change', (event) => {
   if (!file) return;
   if (objectAudio) objectAudio.pause();
   if (objectAudioUrl) URL.revokeObjectURL(objectAudioUrl);
+  clearGeneratedSound();
   objectAudioUrl = URL.createObjectURL(file);
   objectAudio = new Audio(objectAudioUrl);
   objectAudio.loop = true;
   objectAudio.preload = 'auto';
   soundEnabled = true;
   syncObjectSound();
-  showToast('Sound attached · plays while the model runs');
+  showToast('Sound attached · plays until muted');
   event.target.value = '';
 });
 $('#howButton').addEventListener('click', () => showHowPanel());

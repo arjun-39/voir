@@ -13,6 +13,11 @@
   </head>
   <body>
     <main class="experience" id="experience">
+      <div class="camera-backdrop hidden" id="cameraBackdrop" aria-hidden="true">
+        <video id="handVideo" playsinline muted></video>
+        <canvas id="gestureLandmarks"></canvas>
+        <div class="camera-loading" id="cameraLoading"><span class="loading-orbit"></span><b>Finding your hands</b><small>Keep both hands in view</small></div>
+      </div>
       <canvas id="sceneCanvas" aria-label="Interactive 3D model"></canvas>
       <div class="scene-effects" aria-hidden="true">
         <div class="scene-glow glow-one"></div>
@@ -57,16 +62,21 @@
         <div class="empty-actions"><button class="empty-primary" id="emptyImportButton">Open a 3D model</button><button class="empty-secondary" id="emptyDemoButton">Return to demo</button></div>
       </section>
 
-      <section class="gesture-hud hidden" id="gestureHud" aria-label="Gesture camera and guide">
-        <div class="hud-topline"><span><i class="hud-live"></i>GESTURE MODE</span><div class="hud-actions"><button id="recenterButton" aria-label="Recenter model" title="Recenter model"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.6 6.2M4 4v6h6"/></svg></button><button id="exitGestureButton" aria-label="Exit gesture mode" title="Exit gesture mode"><svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div></div>
-        <div class="camera-frame"><video id="handVideo" playsinline muted></video><canvas id="gestureLandmarks"></canvas><div class="camera-loading" id="cameraLoading"><span class="loading-orbit"></span><b>Finding your hands</b><small>Keep them in the camera view</small></div></div>
+      <section class="gesture-hud hidden" id="gestureHud" aria-label="Gesture controls">
+        <div class="hud-topline"><span><i class="hud-live"></i>GESTURE CONTROLS</span><div class="hud-actions"><button id="recenterButton" aria-label="Recenter model" title="Recenter model"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.6 6.2M4 4v6h6"/></svg></button><button id="exitGestureButton" aria-label="Exit gesture mode" title="Exit gesture mode"><svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div></div>
         <div class="gesture-readout"><span class="readout-dot"></span><span id="gestureText">Starting hand tracking…</span></div>
         <div class="gesture-guides">
-          <div><span class="gesture-icon">🤏</span><strong>ROTATE</strong><small>Pinch and move</small></div>
-          <div><span class="gesture-icon">🤲</span><strong>MOVE · ZOOM</strong><small>Pinch with both hands</small></div>
-          <div><span class="gesture-icon">🖐</span><strong>INSPECT</strong><small>Open hand, then pinch</small></div>
+          <div class="gesture-tile" data-gesture="rotate"><span class="gesture-icon">🤏</span><strong>ROTATE</strong><small>Pinch + move</small></div>
+          <div class="gesture-tile" data-gesture="move"><span class="gesture-icon">🤏 🤏</span><strong>MOVE · ZOOM</strong><small>Pinch both hands</small></div>
+          <div class="gesture-tile" data-gesture="inspect"><span class="gesture-icon">🖐 → 🤏</span><strong>INSPECT</strong><small>Aim, then pinch</small></div>
+          <div class="gesture-tile" data-gesture="explode"><span class="gesture-icon">✊ ↔ ✊</span><strong>EXPLODE</strong><small>Pull fists apart</small></div>
+          <div class="gesture-tile" data-gesture="frame"><span class="gesture-icon">🖐 🖐</span><strong>RE-FRAME</strong><small>Hold both palms</small></div>
+          <div class="gesture-tile" data-gesture="motion"><span class="gesture-icon">🤏 · release</span><strong>RUN · PAUSE</strong><small>Quick pinch away</small></div>
+          <div class="gesture-tile" data-gesture="speed"><span class="gesture-icon">🤏 ↕</span><strong>SPEED</strong><small>Left pinch, raise</small></div>
+          <div class="gesture-tile" data-gesture="sound"><span class="gesture-icon">👍 · 👎</span><strong>SOUND</strong><small>On · off</small></div>
+          <div class="gesture-tile" data-gesture="hologram"><span class="gesture-icon">✌</span><strong>HOLOGRAM</strong><small>Peace sign</small></div>
         </div>
-        <p class="gesture-note">Hold both palms to frame · pull fists apart to explode · quick pinch to run/pause</p>
+        <p class="gesture-note">Keep your hands inside the camera view. Follow the live cue above.</p>
       </section>
 
       <div class="scene-caption"><span class="caption-line"></span><span id="selectedName">FULL MODEL</span><span class="caption-meta">CLICK A PART TO INSPECT</span></div>
@@ -97,7 +107,8 @@
             <div class="more-controls hidden" id="moreControls" aria-label="More model controls">
               <button class="control-button" id="hologramButton"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4"/><circle cx="12" cy="12" r="7.5"/></svg><span>Hologram</span></button>
               <button class="control-button xray-button" id="xrayButton" title="Toggle X-ray view (M)"><svg viewBox="0 0 24 24"><path d="M12 3C7 3 3 7 3 12s4 9 9 9 9-4 9-9-4-9-9-9Zm-5 9h10M12 7v10"/></svg><span>X-ray</span></button>
-              <button class="control-button sound-button" id="soundButton" title="Enable demo audio or add a sound file to an imported model"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4H4Zm12-1a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/></svg><span>Sound</span></button>
+              <button class="control-button sound-button" id="soundButton" title="Play an illustrative sound for this object"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4H4Zm12-1a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/></svg><span>Sound</span></button>
+              <button class="control-button" id="customSoundButton" title="Use your own sound recording"><svg viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg><span>Add sound file</span></button>
             </div>
           </div>
         </div>

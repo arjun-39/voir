@@ -37,16 +37,19 @@ The Node app proxies `/api` requests to the local gateway.
 
 ## Gestures
 
-Click **Gesture mode** to request camera access. Hand tracking runs in the browser; camera frames are not uploaded.
+Click **Gesture mode** to put the live camera full-screen behind the model. Hand tracking runs in the browser; camera frames are not uploaded. A small guide highlights the gesture currently being recognized.
 
 - Pinch and move one hand to rotate the model.
 - Pinch with both hands to move the model; spread or bring your hands together to change scale.
 - Hold both open palms to frame the model.
 - Pull two fists apart to explode the assembly; bring them back together to assemble it.
 - Hover an open hand over a part, then pinch to inspect it.
-- Quickly pinch and release away from a part to run or pause the model. A left-hand pinch while it runs adjusts animation speed.
+- Quickly pinch and release away from a part to run or pause the model. A left-hand pinch while it runs or while sound is on adjusts speed.
+- Thumbs up turns object sound on; thumbs down mutes it. A peace sign toggles hologram view.
 
-Mouse drag, scroll, the **Explode**, **Run model**, and **More** controls remain available. **More** contains Hologram, X-ray, and Sound.
+Mouse drag, scroll, the **Explode**, **Run model**, and **More** controls remain available. **More** contains Hologram, X-ray, object sound, and an optional sound-file upload.
+
+**Sound** creates a local illustrative sound cue for any object: examples include motor rumble, water flow, heartbeat and breathing, turbine hum, servo tones, or a soft generic ambience. These are generated in the browser and are not recordings of a real object. Use **Add sound file** for a real recording. **How it works → Listen** narrates the current object's guide text.
 
 ## Imported models and limits
 
