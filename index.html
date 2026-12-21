@@ -24,6 +24,7 @@
         <div class="scene-glow glow-two"></div>
         <div class="scene-vignette"></div>
       </div>
+      <div class="hologram-overlay" aria-hidden="true"><i></i><i></i><span>HOLO / LIVE</span></div>
 
       <header class="topbar">
         <a class="brand" href="/" aria-label="FORM home"><span class="brand-symbol"><i></i><i></i><b></b></span><span>FORM</span></a>
@@ -35,6 +36,13 @@
           <button class="top-button icon-only" id="resetButton" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.6 6.2M4 4v6h6"/></svg></button>
         </div>
       </header>
+
+      <aside class="parts-drawer hidden" id="partsDrawer" aria-label="Parts list">
+        <div class="parts-drawer-head"><div><span>MODEL PARTS</span><strong id="partsDrawerCount">0 parts</strong></div><button id="closePartsButton" aria-label="Close parts list" title="Close parts list">×</button></div>
+        <label class="parts-search"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg><input id="partSearchInput" type="search" placeholder="Find a part" autocomplete="off" /></label>
+        <div class="parts-list" id="partsList" role="list"></div>
+        <p class="parts-drawer-note">Select a part to focus it in the scene.</p>
+      </aside>
 
       <section class="scene-heading">
         <span class="heading-kicker" id="sceneSubtitle">Pinch to rotate · two hands to move and scale</span>
@@ -63,8 +71,9 @@
       </section>
 
       <section class="gesture-hud hidden" id="gestureHud" aria-label="Gesture controls">
-        <div class="hud-topline"><span><i class="hud-live"></i>GESTURE CONTROLS</span><div class="hud-actions"><button id="recenterButton" aria-label="Recenter model" title="Recenter model"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.6 6.2M4 4v6h6"/></svg></button><button id="exitGestureButton" aria-label="Exit gesture mode" title="Exit gesture mode"><svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div></div>
+        <div class="hud-topline"><span><i class="hud-live"></i>GESTURE CONTROLS</span><div class="hud-actions"><button id="recenterButton" aria-label="Recenter model" title="Recenter model"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.6 6.2M4 4v6h6"/></svg></button><button id="calibrateButton" aria-label="Reset gesture baseline" title="Reset gesture baseline"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M6 6l12 12M18 6 6 18"/></svg></button><button id="exitGestureButton" aria-label="Exit gesture mode" title="Exit gesture mode"><svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div></div>
         <div class="gesture-readout"><span class="readout-dot"></span><span id="gestureText">Starting hand tracking…</span></div>
+        <button class="hand-preference-button" id="handPreferenceButton" type="button">Speed hand: left</button>
         <div class="gesture-guides">
           <div class="gesture-tile" data-gesture="rotate"><span class="gesture-icon">🤏</span><strong>ROTATE</strong><small>Pinch + move</small></div>
           <div class="gesture-tile" data-gesture="move"><span class="gesture-icon">🤏 🤏</span><strong>MOVE · ZOOM</strong><small>Pinch both hands</small></div>
@@ -75,8 +84,9 @@
           <div class="gesture-tile" data-gesture="speed"><span class="gesture-icon">🤏 ↕</span><strong>SPEED</strong><small>Left pinch, raise</small></div>
           <div class="gesture-tile" data-gesture="sound"><span class="gesture-icon">👍 · 👎</span><strong>SOUND</strong><small>On · off</small></div>
           <div class="gesture-tile" data-gesture="hologram"><span class="gesture-icon">✌</span><strong>HOLOGRAM</strong><small>Peace sign</small></div>
+          <div class="gesture-tile" data-gesture="clutch"><span class="gesture-icon">✊</span><strong>CLUTCH</strong><small>Hold fist to rest</small></div>
         </div>
-        <p class="gesture-note">Keep your hands inside the camera view. Follow the live cue above.</p>
+        <p class="gesture-note">Keep hands in view · Space reset · E explode · H hologram · M mute · X-ray with X.</p>
       </section>
 
       <div class="scene-caption"><span class="caption-line"></span><span id="selectedName">FULL MODEL</span><span class="caption-meta">CLICK A PART TO INSPECT</span></div>
@@ -93,6 +103,7 @@
           <div><span>DATA STATUS</span><strong id="partAccuracy">Illustrative geometry</strong></div>
         </div>
         <div class="part-sources" id="partSources"></div>
+        <div class="part-ask"><button class="ask-part-button" id="askPartButton" type="button"><span>Ask about this part</span><i>VOICE</i></button><p class="part-answer hidden" id="partAnswer" aria-live="polite"></p></div>
         <button class="back-button" id="backToAssemblyButton"><span>Back to full model</span><kbd>ESC</kbd></button>
       </aside>
 
@@ -100,15 +111,24 @@
         <div class="control-buttons">
           <button class="control-button primary" id="gestureButton"><span class="control-icon hand-icon">✳</span><span>Gesture mode</span><kbd>G</kbd></button>
           <span class="control-separator"></span>
+          <button class="control-button parts-shortcut" id="partsButton" title="Browse model parts"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/><circle cx="8" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="10" cy="19" r="1"/></svg><span>Parts</span></button>
           <button class="control-button" id="explodeButton"><svg viewBox="0 0 24 24"><path d="M12 3v7m0 4v7M3 12h7m4 0h7M5.6 5.6l4.9 4.9m3 3 4.9 4.9m0-12.8-4.9 4.9m-3 3-4.9 4.9"/></svg><span>Explode</span></button>
           <button class="control-button" id="motionButton"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15.4-6.4L21 8m0-5v5h-5M21 12a9 9 0 0 1-15.4 6.4L3 16m0 5v-5h5"/></svg><span>Run model</span></button>
           <div class="control-more">
             <button class="control-button" id="moreControlsButton" aria-expanded="false" aria-controls="moreControls"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span>More</span></button>
             <div class="more-controls hidden" id="moreControls" aria-label="More model controls">
               <button class="control-button" id="hologramButton"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4"/><circle cx="12" cy="12" r="7.5"/></svg><span>Hologram</span></button>
-              <button class="control-button xray-button" id="xrayButton" title="Toggle X-ray view (M)"><svg viewBox="0 0 24 24"><path d="M12 3C7 3 3 7 3 12s4 9 9 9 9-4 9-9-4-9-9-9Zm-5 9h10M12 7v10"/></svg><span>X-ray</span></button>
+              <button class="control-button xray-button" id="xrayButton" title="Toggle X-ray view (X)"><svg viewBox="0 0 24 24"><path d="M12 3C7 3 3 7 3 12s4 9 9 9 9-4 9-9-4-9-9-9Zm-5 9h10M12 7v10"/></svg><span>X-ray</span></button>
               <button class="control-button sound-button" id="soundButton" title="Play an illustrative sound for this object"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4H4Zm12-1a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/></svg><span>Sound</span></button>
               <button class="control-button" id="customSoundButton" title="Use your own sound recording"><svg viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg><span>Add sound file</span></button>
+              <button class="control-button" id="pepperGhostButton" title="Toggle four-way Pepper's Ghost mirror layout"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5 5l14 14M19 5 5 19"/></svg><span>Pepper's Ghost</span></button>
+              <button class="control-button" id="qualityButton" title="Switch render quality"><svg viewBox="0 0 24 24"><path d="m12 3 2.2 5.1 5.5.5-4.2 3.6 1.3 5.3L12 14.6 7.2 17.5l1.3-5.3-4.2-3.6 5.5-.5L12 3Z"/></svg><span>Quality: high</span></button>
+              <span class="more-divider"></span>
+              <button class="control-button" id="exportGlbButton" title="Export the current model as GLB"><svg viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/></svg><span>Export GLB</span></button>
+              <button class="control-button" id="exportManifestButton" title="Save the companion object manifest as JSON"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7"/></svg><span>Export manifest</span></button>
+              <button class="control-button" id="exportResearchSheetButton" title="Save a research sheet with parts and citations"><svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 7h8M8 11h8M8 15h5"/></svg><span>Export research sheet</span></button>
+              <button class="control-button" id="screenshotButton" title="Save a screenshot of the 3D view"><svg viewBox="0 0 24 24"><path d="M4 7h3l1.5-2h7L17 7h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Save screenshot</span></button>
+              <button class="control-button" id="recordClipButton" title="Record or stop a short 3D view clip"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg><span>Record clip</span></button>
             </div>
           </div>
         </div>
@@ -116,6 +136,7 @@
       </footer>
 
       <div class="import-toast hidden" id="toast"><span class="toast-led"></span><span id="toastMessage">Model loaded</span></div>
+      <canvas class="pepper-canvas hidden" id="pepperCanvas" aria-hidden="true"></canvas>
       <input type="file" id="modelFileInput" accept=".glb,model/gltf-binary" hidden />
       <input type="file" id="soundFileInput" accept="audio/*,.mp3,.wav,.m4a,.ogg" hidden />
 
@@ -142,6 +163,7 @@
           <p class="local-builder-note">Gemini can return source links for object facts. Geometry is an editable approximation, not verified CAD. Search grounding and generated images may require paid API access.</p>
           <div class="project-analysis-row"><span id="referenceStatus" role="status">Nothing is sent until you create the object or generate an image.</span></div>
           <div class="analysis-result hidden" id="analysisResult" aria-live="polite"></div>
+          <div class="recent-objects hidden" id="recentObjects"><span>RECENT STUDIES · SAVED ON THIS DEVICE</span><div id="recentObjectList"></div></div>
           <div class="project-dialog-foot"><button class="model-link-button" id="chooseModelButton">Have a verified GLB? Open it</button><button class="create-workspace-button" id="generateObjectButton">Create 3D study</button></div>
         </div>
       </section>

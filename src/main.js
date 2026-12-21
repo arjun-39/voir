@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from '../vendor/three/addons/loaders/GLTFLoader.js';
+import { GLTFExporter } from '../vendor/three/addons/exporters/GLTFExporter.js';
 
 const $ = (selector) => document.querySelector(selector);
 const experience = $('#experience');
 const canvas = $('#sceneCanvas');
+const pepperCanvas = $('#pepperCanvas');
+const pepperContext = pepperCanvas.getContext('2d');
+const clipCanvas = document.createElement('canvas');
+const clipContext = clipCanvas.getContext('2d');
 const video = $('#handVideo');
 const handCanvas = $('#gestureLandmarks');
 const handCursor = $('#handCursor');
@@ -17,8 +22,12 @@ scene.background = null;
 scene.fog = null;
 const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
 camera.position.set(5.2, 3.1, 6.2);
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8));
+let renderQuality = 'high';
+let pepperGhostEnabled = false;
+let speedHandPreference = 'Left';
+try { speedHandPreference = localStorage.getItem('voir-speed-hand') === 'Right' ? 'Right' : 'Left'; } catch (error) { speedHandPreference = 'Left'; }
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.3;
@@ -156,6 +165,11 @@ let engineAudioFilter = null;
 let engineOscillators = [];
 let soundFrequencies = [46, 92, 138];
 let lastAudioUpdate = 0;
+let clipRecorder = null;
+let clipChunks = [];
+let lastClipFrame = 0;
+let activeQuestionRecognizer = null;
+let activeQuestionController = null;
 let highlightedGesture = '';
 let lastFrame = performance.now();
 let toastTimer = 0;
@@ -208,6 +222,15 @@ function addTube(parent, points, radius, material) {
   parent.add(mesh);
   return mesh;
 }
+function inferSoundKey(text) {
+  const value = String(text || '').toLowerCase();
+  if (/human|body|heart|blood|medical|anatom|person|breath/.test(value)) return 'heartbeat';
+  if (/dam|water|river|ocean|waterfall|hydro|pipe|flood/.test(value)) return 'water';
+  if (/reactor|nuclear|power plant|turbine|factory|industrial|generator/.test(value)) return 'reactor';
+  if (/car|engine|motor|vehicle|aircraft|airplane|plane|drone|helicopter|boat/.test(value)) return 'engine';
+  if (/robot|computer|device|electronic|phone|camera|machine/.test(value)) return 'servo';
+  return 'ambient';
+}
 function addEdgeGlow(mesh, color) {
   const line = new THREE.LineSegments(
     new THREE.EdgesGeometry(mesh.geometry, 22),
@@ -220,20 +243,31 @@ function addEdgeGlow(mesh, color) {
   mesh.parent.add(line);
   mesh.userData.edgeGlow = line;
 }
-function addPart(id, name, explode, build, description) {
+function addPart(id, name, explode, build, description, origin = [0, 0, 0], soundKey = null) {
   const group = new THREE.Group();
   group.name = name;
   group.userData.componentId = id;
+  group.position.set(...origin);
   modelRoot.add(group);
   geometryById.set(id, group);
   const component = {
     id, name, home: group.position.clone(), explode: new THREE.Vector3(explode[0], explode[1], explode[2]).multiplyScalar(0.58), description,
     source: projectInfo?.generator === 'local-procedural' ? 'Free local composer' : 'Procedural demo', dimensions: 'Concept scale', materials: 'Procedural materials', accuracy: 'Illustrative geometry',
+    soundKey: soundKey || projectInfo?.soundKey || inferSoundKey(name + ' ' + description),
   };
   build(group);
   component.home.copy(group.position);
+  group.userData.voirManifest = { id, name, role: description, sound_key: component.soundKey || 'ambient' };
   components.push(component);
   return group;
+}
+function clearModelRoot() {
+  modelRoot.traverse((object) => {
+    if (object.geometry?.dispose) object.geometry.dispose();
+    const list = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of list) material?.dispose?.();
+  });
+  modelRoot.clear();
 }
 function cylinderAlongX(parent, radius, length, x, y, z, material) {
   return addCylinder(parent, radius, length, [x, y, z], material, [1, 0, 0]);
@@ -241,7 +275,7 @@ function cylinderAlongX(parent, radius, length, x, y, z, material) {
 
 function buildV8() {
   clearObjectAudio();
-  modelRoot.clear();
+  clearModelRoot();
   geometryById.clear();
   components.length = 0;
   pistonSliders.length = 0;
@@ -258,6 +292,9 @@ function buildV8() {
   $('#partPanel').classList.add('hidden');
   $('#hologramButton').classList.remove('active');
   $('#hologramButton span').textContent = 'Hologram';
+  experience.classList.remove('hologram-view', 'pepper-ghost');
+  pepperGhostEnabled = false;
+  pepperCanvas.classList.add('hidden');
   $('#xrayButton').classList.remove('active');
 
   addPart('block', 'Engine block', [0, -0.25, 0], (group) => {
@@ -891,7 +928,7 @@ function clearForNewGeneratedModel() {
   closePartView();
   setMotion(false);
   clearObjectAudio();
-  modelRoot.clear();
+  clearModelRoot();
   modelRoot.position.set(0, 0, 0);
   modelRoot.rotation.set(0, 0, 0);
   modelRoot.scale.setScalar(1);
@@ -911,6 +948,9 @@ function clearForNewGeneratedModel() {
   explosionAmount = 0;
   $('#hologramButton').classList.remove('active');
   $('#hologramButton span').textContent = 'Hologram';
+  experience.classList.remove('hologram-view', 'pepper-ghost');
+  pepperGhostEnabled = false;
+  pepperCanvas.classList.add('hidden');
   $('#xrayButton').classList.remove('active');
   $('#explodeButton').classList.remove('active');
   $('#explodeButton span').textContent = 'Explode';
@@ -927,7 +967,7 @@ function generateLocalObject(prompt, requestedName = '') {
   const type = detectConceptType(conceptText);
   const displayName = requestedName.trim() || (type === 'concept' ? cleanPrompt.replace(/^(a|an|the)\s+/i, '').split(/\s+/).slice(0, 5).join(' ') : ({ 'human-body': 'Human body', 'nuclear-reactor': 'Nuclear reactor' }[type] || type));
   const title = displayName.slice(0, 32).replace(/^\w/, (character) => character.toUpperCase()) || 'New object';
-  projectInfo = { name: title, notes: cleanPrompt, generator: 'local-procedural', category: type };
+  projectInfo = { name: title, notes: cleanPrompt, generator: 'local-procedural', category: type, soundKey: inferSoundKey(title + ' ' + cleanPrompt) };
   projectAnalysis = null;
   clearForNewGeneratedModel();
   modelRoot.name = title;
@@ -952,7 +992,8 @@ function buildGeminiStudy(result, name, description, imageDataUrl = null) {
   const title = (name.trim() || result.subject || 'New object').slice(0, 32);
   const type = detectConceptType(`${title} ${description}`);
   const palette = [0x4ba9a1, 0x448ab2, 0xb47a4d, 0x6d8b6a, 0x9680b8, 0xb39955, 0x57939f, 0xb16865];
-  projectInfo = { name: title, notes: description, generator: 'gemini-research', category: result.category || type, sources: result.sources || [], imageDataUrl };
+  projectInfo = { name: title, notes: description, generator: 'gemini-research', category: result.category || type, soundKey: result.sound_key || inferSoundKey(title + ' ' + description), sources: result.sources || [], imageDataUrl };
+  rememberRecentStudy({ name: title, description, result });
   projectAnalysis = result;
   clearForNewGeneratedModel();
   modelRoot.name = title;
@@ -965,7 +1006,7 @@ function buildGeminiStudy(result, name, description, imageDataUrl = null) {
     if (direction.lengthSq() < 0.06) direction.set(Math.cos(index * 2.3), Math.sin(index * 1.7), index % 2 ? 0.4 : -0.4);
     direction.normalize().multiplyScalar(0.8);
     const material = conceptMaterial(palette[index % palette.length], 0.24, 0.37);
-    addPart(id, item.name, position, direction.toArray(), (item.description || 'AI researched object component.') + ` (${item.provenance || 'inferred'} · ${Math.round((item.confidence || 0) * 100)}% confidence)`, (group) => {
+    addPart(id, item.name, direction.toArray(), (group) => {
       let mesh;
       if (item.geometry === 'sphere') {
         mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 30, 20), material.clone());
@@ -982,7 +1023,7 @@ function buildGeminiStudy(result, name, description, imageDataUrl = null) {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       if (mesh.parent !== group) group.add(mesh);
-    });
+    }, (item.description || 'AI researched object component.') + ` (${item.provenance || 'inferred'} · ${Math.round((item.confidence || 0) * 100)}% confidence)`, position, item.sound_key);
     const part = components[components.length - 1];
     part.source = result.sources?.length ? 'Gemini research · Google Search' : 'Gemini-assisted object study';
     part.dimensions = 'Normalized concept scale';
@@ -1127,6 +1168,34 @@ async function createObjectFromForm() {
 function updatePartCount() {
   $('#partCount').textContent = components.length + ' PARTS';
   $('#sceneStatus').classList.toggle('is-imported', !!importedFile);
+  renderPartsDrawer();
+}
+
+function renderPartsDrawer() {
+  const list = $('#partsList');
+  const query = ($('#partSearchInput').value || '').trim().toLowerCase();
+  const visible = components.filter((part) => part.name.toLowerCase().includes(query));
+  $('#partsDrawerCount').textContent = `${components.length} ${components.length === 1 ? 'part' : 'parts'}`;
+  list.replaceChildren();
+  if (!visible.length) {
+    const empty = document.createElement('div');
+    empty.className = 'parts-list-empty';
+    empty.textContent = query ? 'No matching parts.' : 'This model has no named parts.';
+    list.append(empty);
+    return;
+  }
+  for (const [index, part] of visible.entries()) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.classList.toggle('active', part.id === selectedId);
+    button.innerHTML = `<span>${String(index + 1).padStart(2, '0')}</span><b></b>`;
+    button.querySelector('b').textContent = part.name;
+    button.addEventListener('click', () => {
+      openPartView(part.id);
+      $('#partsDrawer').classList.add('hidden');
+    });
+    list.append(button);
+  }
 }
 
 function updateSelection() {
@@ -1152,6 +1221,7 @@ function updateSelection() {
   $('#focusName').textContent = part ? part.name : 'Full model';
   $('#focusLabel').classList.toggle('hidden', !part || selectedId === 'full-engine' || partDetailMode);
   if (partDetailMode && part) updatePartPanel(part);
+  renderPartsDrawer();
 }
 
 function updatePartPanel(part) {
@@ -1169,6 +1239,8 @@ function updatePartPanel(part) {
   $('#partDimensions').textContent = part.dimensions || 'Model units unknown';
   $('#partMaterials').textContent = part.materials || 'Not named in source file';
   $('#partAccuracy').textContent = part.accuracy || 'Imported as supplied';
+  $('#partAnswer').classList.add('hidden');
+  $('#partAnswer').replaceChildren();
   const sources = $('#partSources');
   sources.replaceChildren();
   if (part.sources?.length) {
@@ -1176,8 +1248,10 @@ function updatePartPanel(part) {
     label.textContent = 'OBJECT RESEARCH LINKS · NOT GEOMETRY SOURCES';
     sources.append(label);
     for (const source of part.sources.slice(0, 4)) {
+      const sourceUrl = safeSourceUrl(source.url);
+      if (!sourceUrl) continue;
       const link = document.createElement('a');
-      link.href = source.url;
+      link.href = sourceUrl;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.textContent = source.title;
@@ -1188,6 +1262,7 @@ function updatePartPanel(part) {
 }
 
 function openPartView(id) {
+  stopPartQuestion();
   const part = components.find((item) => item.id === id);
   const group = geometryById.get(id);
   if (!part || !group) return;
@@ -1209,10 +1284,16 @@ function openPartView(id) {
   controls.target.add(viewShift);
   controls.update();
   updateStatus('Inspecting component', part.name);
+  playActionCue('lock');
+  if (soundEnabled && !objectAudio) {
+    clearGeneratedSound();
+    if (createObjectSound()) syncObjectSound();
+  }
 }
 
 function closePartView() {
   if (!partDetailMode) return;
+  stopPartQuestion();
   partDetailMode = false;
   if (detailVisibility) {
     for (const [id, visible] of detailVisibility) {
@@ -1407,11 +1488,13 @@ function syncSoundButton() {
 
 function soundProfileForObject() {
   const description = [projectInfo?.name, projectInfo?.notes, projectInfo?.category, importedFile?.name, ...components.map((part) => part.name)].filter(Boolean).join(' ').toLowerCase();
-  if (/human|body|heart|blood|medical|anatom|person/.test(description)) return { label: 'heartbeat and breath', frequencies: [34, 48, 67], waveform: 'sine', filter: 180, pulse: 1.15, noise: 260 };
-  if (/dam|water|river|ocean|waterfall|hydro/.test(description)) return { label: 'flowing water', frequencies: [55, 110, 165], waveform: 'sine', filter: 360, noise: 620 };
-  if (/reactor|nuclear|power plant|turbine|factory|industrial|generator/.test(description)) return { label: 'plant and turbine hum', frequencies: [49, 98, 196], waveform: 'triangle', filter: 420, pulse: 0.36, noise: 740 };
-  if (/car|engine|motor|vehicle|aircraft|airplane|plane|drone|helicopter|boat/.test(description)) return { label: 'motor rumble', frequencies: [46, 92, 138], waveform: 'sawtooth', filter: 240, pulse: 0.7, noise: 340 };
-  if (/robot|computer|device|electronic|phone|camera|machine/.test(description)) return { label: 'servo and electronic hum', frequencies: [165, 330, 495], waveform: 'triangle', filter: 720, pulse: 0.48, noise: 980 };
+  const selectedKey = components.find((part) => part.id === selectedId)?.soundKey;
+  const key = selectedKey && selectedKey !== 'ambient' ? selectedKey : projectInfo?.soundKey || selectedKey || inferSoundKey(description);
+  if (key === 'heartbeat') return { label: 'heartbeat and breath', frequencies: [34, 48, 67], waveform: 'sine', filter: 180, pulse: 1.15, noise: 260 };
+  if (key === 'water') return { label: 'flowing water', frequencies: [55, 110, 165], waveform: 'sine', filter: 360, noise: 620 };
+  if (key === 'reactor') return { label: 'plant and turbine hum', frequencies: [49, 98, 196], waveform: 'triangle', filter: 420, pulse: 0.36, noise: 740 };
+  if (key === 'engine') return { label: 'motor rumble', frequencies: [46, 92, 138], waveform: 'sawtooth', filter: 240, pulse: 0.7, noise: 340 };
+  if (key === 'servo') return { label: 'servo and electronic hum', frequencies: [165, 330, 495], waveform: 'triangle', filter: 720, pulse: 0.48, noise: 980 };
   return { label: 'soft object ambience', frequencies: [58, 116, 174], waveform: 'sine', filter: 320, pulse: 0.42, noise: 480 };
 }
 
@@ -1511,7 +1594,9 @@ function setModelReady(ready) {
   modelRoot.visible = ready;
   controls.enabled = ready;
   $('#emptyProject').classList.toggle('hidden', ready);
-  for (const id of ['gestureButton', 'explodeButton', 'hologramButton', 'motionButton', 'xrayButton', 'soundButton', 'customSoundButton', 'moreControlsButton']) $( '#' + id).disabled = !ready;
+  for (const id of ['gestureButton', 'explodeButton', 'hologramButton', 'motionButton', 'xrayButton', 'soundButton', 'customSoundButton', 'moreControlsButton', 'partsButton', 'pepperGhostButton', 'qualityButton', 'exportGlbButton', 'exportManifestButton', 'exportResearchSheetButton', 'screenshotButton', 'recordClipButton']) $( '#' + id).disabled = !ready;
+  $('#explodeButton').disabled = !ready || components.length < 2;
+  $('#explodeButton').title = components.length < 2 ? 'Explode is unavailable because this model has one part.' : 'Separate model parts for inspection';
   if (!ready) {
     $('#partCount').textContent = 'NO MODEL';
     $('#sceneStatus').classList.add('is-imported');
@@ -1536,8 +1621,43 @@ function openProjectDialog() {
   $('#referenceStatus').textContent = 'Nothing is sent until you create the object or generate an image.';
   $('#analysisResult').classList.add('hidden');
   $('#analysisResult').textContent = '';
+  renderRecentStudies();
   $('#projectOverlay').classList.remove('hidden');
   $('#projectNameInput').focus();
+}
+
+function readRecentStudies() {
+  try {
+    const records = JSON.parse(localStorage.getItem('voir-recent-studies') || '[]');
+    return Array.isArray(records) ? records.filter((record) => record?.result?.components?.length) : [];
+  } catch (error) { return []; }
+}
+
+function rememberRecentStudy(record) {
+  const records = readRecentStudies().filter((item) => item.name !== record.name);
+  records.unshift({ ...record, savedAt: new Date().toISOString() });
+  try { localStorage.setItem('voir-recent-studies', JSON.stringify(records.slice(0, 5))); } catch (error) { /* local persistence is optional */ }
+  renderRecentStudies();
+}
+
+function renderRecentStudies() {
+  const wrapper = $('#recentObjects');
+  const list = $('#recentObjectList');
+  if (!wrapper || !list) return;
+  const records = readRecentStudies();
+  list.replaceChildren();
+  wrapper.classList.toggle('hidden', !records.length);
+  for (const record of records) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = record.name;
+    button.title = 'Reopen this saved research study without another Gemini request';
+    button.addEventListener('click', () => {
+      buildGeminiStudy(record.result, record.name, record.description || '', null);
+      showToast('Saved study reopened locally');
+    });
+    list.append(button);
+  }
 }
 
 function closeProjectDialog() {
@@ -1566,9 +1686,11 @@ function renderAnalysis(result) {
     sourceLabel.textContent = 'Sources';
     const sourceList = document.createElement('ul');
     for (const source of result.sources.slice(0, 6)) {
+      const sourceUrl = safeSourceUrl(source.url);
+      if (!sourceUrl) continue;
       const row = document.createElement('li');
       const link = document.createElement('a');
-      link.href = source.url;
+      link.href = sourceUrl;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.textContent = source.title;
@@ -1608,10 +1730,16 @@ function updateExplosion(delta) {
 }
 function setExploded(next) {
   if (projectAwaitingModel) return;
+  if (next === exploded) return;
+  if (next && components.length < 2) {
+    showToast('Explode needs at least two model parts.', true);
+    return;
+  }
   exploded = next;
   $('#explodeButton').classList.toggle('active', exploded);
   $('#explodeButton span').textContent = exploded ? 'Assemble' : 'Explode';
   updateStatus(exploded ? 'Assembly exploded' : 'Model ready', exploded ? 'Parts separated for inspection' : 'Ready to explore');
+  playActionCue(exploded ? 'open' : 'lock');
 }
 
 function componentTriangles(group) {
@@ -1620,7 +1748,7 @@ function componentTriangles(group) {
   const triangles = [];
   let totalArea = 0;
   group.traverse((object) => {
-    if (!object.isMesh || !object.geometry?.attributes?.position || object.userData.isHologramPoint) return;
+    if (!object.isMesh || !object.geometry?.attributes?.position || object.userData.isHologramPoint || object.userData.isHologramShell) return;
     object.updateWorldMatrix(true, false);
     const transform = toGroup.clone().multiply(object.matrixWorld);
     const geometry = object.geometry;
@@ -1700,6 +1828,54 @@ function createHologramPoints(group, component, count, seedOffset) {
   return count;
 }
 
+function buildHologramShells() {
+  const vertexShader = `
+    varying vec3 vNormalView;
+    varying vec3 vViewPosition;
+    varying vec3 vLocalPosition;
+    void main() {
+      vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+      vNormalView = normalize(normalMatrix * normal);
+      vViewPosition = -mvPosition.xyz;
+      vLocalPosition = position;
+      gl_Position = projectionMatrix * mvPosition;
+    }
+  `;
+  const fragmentShader = `
+    uniform float uTime;
+    uniform float uOpacity;
+    varying vec3 vNormalView;
+    varying vec3 vViewPosition;
+    varying vec3 vLocalPosition;
+    void main() {
+      float facing = max(dot(normalize(vNormalView), normalize(vViewPosition)), 0.0);
+      float fresnel = pow(1.0 - facing, 2.1);
+      float scan = 0.82 + 0.18 * sin(vLocalPosition.y * 86.0 - uTime * 2.8);
+      float alpha = smoothstep(0.07, 0.92, fresnel) * scan * uOpacity;
+      vec3 color = vec3(0.28, 0.94, 1.0) * (0.72 + fresnel * 0.75);
+      gl_FragColor = vec4(color, alpha);
+    }
+  `;
+  for (const component of components) {
+    const group = geometryById.get(component.id);
+    if (!group) continue;
+    group.traverse((object) => {
+      if (!object.isMesh || object.userData.isHologramShell || object.userData.isHologramPoint) return;
+      const shell = new THREE.Mesh(object.geometry, new THREE.ShaderMaterial({
+        uniforms: { uTime: { value: engineTime }, uOpacity: { value: 0 } },
+        vertexShader, fragmentShader, transparent: true, blending: THREE.AdditiveBlending,
+        side: THREE.BackSide, depthWrite: false, toneMapped: false,
+      }));
+      shell.name = object.name + ' hologram rim';
+      shell.userData.isHologramShell = true;
+      shell.userData.componentId = component.id;
+      shell.scale.setScalar(1.018);
+      shell.renderOrder = 4;
+      object.add(shell);
+    });
+  }
+}
+
 function buildHologram() {
   if (hologramReady) return;
   const distributable = components.map((component) => {
@@ -1708,7 +1884,7 @@ function buildHologram() {
   }).filter((item) => item.group && item.totalArea > 0);
   const totalArea = distributable.reduce((sum, item) => sum + item.totalArea, 0);
   if (!distributable.length || totalArea <= 0) throw new Error('This model has no triangle surfaces to turn into a hologram.');
-  const totalPoints = 1_100_000;
+  const totalPoints = renderQuality === 'high' ? 300_000 : 90_000;
   let used = 0;
   for (let index = 0; index < distributable.length; index++) {
     const item = distributable[index];
@@ -1718,10 +1894,11 @@ function buildHologram() {
       : Math.floor(totalPoints * item.totalArea / totalArea);
     used += createHologramPoints(item.group, item.component, count, index);
   }
+  buildHologramShells();
   hologramReady = true;
   $('#hologramButton').classList.add('active');
   $('#hologramButton span').textContent = 'Solid view';
-  showToast('Hologram ready · 1.1 million points');
+  showToast(`Hologram ready · ${Math.round(totalPoints / 1000)}k points`);
 }
 
 function updateModelVisuals(delta) {
@@ -1735,6 +1912,12 @@ function updateModelVisuals(delta) {
       if (object.isPoints && object.userData.isHologramPoint) {
         object.visible = hologramMix > 0.001;
         object.material.opacity = hologramMix * (0.55 + Math.sin(engineTime * 1.3) * 0.035);
+        return;
+      }
+      if (object.userData.isHologramShell) {
+        object.visible = hologramMix > 0.001;
+        object.material.uniforms.uTime.value = engineTime;
+        object.material.uniforms.uOpacity.value = hologramMix * 0.94;
         return;
       }
       if (!object.isMesh || object.userData.isHologramPoint) return;
@@ -1765,9 +1948,79 @@ function setHologram(value) {
     catch (error) { showToast(error.message || 'Hologram generation failed.', true); return; }
   }
   hologramEnabled = next;
+  experience.classList.toggle('hologram-view', next);
+  if (!next) togglePepperGhost(false);
   $('#hologramButton').classList.toggle('active', next);
   $('#hologramButton span').textContent = next ? 'Solid view' : 'Hologram';
-  updateStatus(next ? 'Hologram view' : 'Model ready', next ? '1.1 million points · press again for solid view' : 'Ready to explore');
+  updateStatus(next ? 'Hologram view' : 'Model ready', next ? 'Black field · scanlines · fresnel edge glow' : 'Ready to explore');
+  playActionCue(next ? 'power' : 'lock');
+}
+
+function clearHologramPoints() {
+  for (const component of components) {
+    const group = geometryById.get(component.id);
+    if (!group) continue;
+    const hologramObjects = [];
+    group.traverse((object) => {
+      if (object.userData.isHologramPoint || object.userData.isHologramShell) hologramObjects.push(object);
+    });
+    for (const object of hologramObjects) {
+      if (object.userData.isHologramPoint) object.geometry.dispose();
+      object.material?.dispose?.();
+      object.parent?.remove(object);
+    }
+    component.hologramPoints = null;
+  }
+  hologramReady = false;
+}
+
+function setQuality() {
+  renderQuality = renderQuality === 'high' ? 'fast' : 'high';
+  const ratio = Math.min(window.devicePixelRatio || 1, renderQuality === 'high' ? 1.7 : 1.05);
+  renderer.setPixelRatio(ratio);
+  fitRenderer();
+  $('#qualityButton span').textContent = `Quality: ${renderQuality}`;
+  $('#qualityButton').title = renderQuality === 'high' ? 'High quality · richer hologram and sharper edges' : 'Fast quality · lighter rendering for slower devices';
+  if (hologramReady) {
+    clearHologramPoints();
+    try { buildHologram(); }
+    catch (error) { showToast(error.message || 'Could not rebuild hologram.', true); }
+  } else showToast(renderQuality === 'high' ? 'High render quality' : 'Fast render quality');
+}
+
+function togglePepperGhost(value) {
+  const next = value == null ? !pepperGhostEnabled : value;
+  if (next && !hologramEnabled) setHologram(true);
+  if (next && !hologramEnabled) return;
+  pepperGhostEnabled = next;
+  experience.classList.toggle('pepper-ghost', next);
+  pepperCanvas.classList.toggle('hidden', !next);
+  $('#pepperGhostButton').classList.toggle('active', next);
+  if (!next) pepperContext.clearRect(0, 0, pepperCanvas.width, pepperCanvas.height);
+  showToast(next ? 'Pepper’s Ghost layout · use a four-way mirror' : 'Single display restored');
+}
+
+function renderPepperGhost() {
+  if (!pepperGhostEnabled || pepperCanvas.classList.contains('hidden')) return;
+  const width = canvas.width;
+  const height = canvas.height;
+  if (pepperCanvas.width !== width || pepperCanvas.height !== height) {
+    pepperCanvas.width = width;
+    pepperCanvas.height = height;
+  }
+  pepperContext.clearRect(0, 0, width, height);
+  const side = Math.min(width, height) * 0.5;
+  const centerX = width * 0.5;
+  const centerY = height * 0.5;
+  for (let index = 0; index < 4; index++) {
+    const angle = index * Math.PI * 0.5;
+    pepperContext.save();
+    pepperContext.translate(centerX, centerY);
+    pepperContext.rotate(angle);
+    pepperContext.globalAlpha = 0.9;
+    pepperContext.drawImage(canvas, -side * 0.5, -side * 0.5, side, side);
+    pepperContext.restore();
+  }
 }
 
 function setXray(value) {
@@ -1814,6 +2067,8 @@ function animate() {
   updateExplosion(delta);
   updateModelVisuals(delta);
   renderer.render(scene, camera);
+  renderPepperGhost();
+  renderClipFrame(now);
 }
 requestAnimationFrame(animate);
 
@@ -1868,13 +2123,16 @@ function addImportedPart(node, index, root, normalizationScale, center) {
     for (const material of list) if (material?.name) materialNames.add(material.name);
   });
   geometryById.set(id, group);
-  components.push({
+  const component = {
     id, name: raw, home: group.position.clone(), explode: offset,
     description: 'Imported from your 3D model. The source file does not provide a verified explanation for this part.',
     source: 'Imported GLB', dimensions: 'Scale units unknown',
     materials: materialNames.size ? [...materialNames].slice(0, 3).join(', ') : 'Not named in source file',
     accuracy: 'Imported as supplied',
-  });
+    soundKey: inferSoundKey(raw + ' ' + projectInfo?.name),
+  };
+  group.userData.voirManifest = { id, name: raw, role: component.description, sound_key: component.soundKey };
+  components.push(component);
 }
 
 async function importModel(file) {
@@ -1888,8 +2146,9 @@ async function importModel(file) {
     const gltf = await new Promise((resolve, reject) => loader.parse(buffer, '', resolve, reject));
     if (!gltf.scene) throw new Error('No scene was found in this GLB.');
     clearObjectAudio();
-    if (projectInfo?.generator === 'local-procedural') projectInfo = null;
-    modelRoot.clear();
+    projectInfo = null;
+    projectAnalysis = null;
+    clearModelRoot();
     geometryById.clear();
     components.length = 0;
     pistonSliders.length = 0;
@@ -1899,6 +2158,9 @@ async function importModel(file) {
     hologramEnabled = false;
     hologramMix = 0;
     hologramReady = false;
+    experience.classList.remove('hologram-view', 'pepper-ghost');
+    pepperGhostEnabled = false;
+    pepperCanvas.classList.add('hidden');
     $('#hologramButton').classList.remove('active');
     $('#hologramButton span').textContent = 'Hologram';
     xrayEnabled = false;
@@ -1999,7 +2261,7 @@ async function startHandTracking() {
       stream, recognizer, running: true, previousSpan: null, previousMidpoint: null,
       lastPinch: false, rotatePoint: null, hoveredId: null,
       hoverCandidate: null, hoverCandidateSince: 0, filteredHands: new Map(), pinchStates: new Map(),
-      lastVideoTime: -1,
+      lastVideoTime: -1, lightCanvas: document.createElement('canvas'), lastLightCheck: 0, lowLight: false,
     };
     cameraLoading.classList.add('ready');
     button.disabled = false;
@@ -2021,6 +2283,19 @@ function trackHands(state) {
     if (!state.running || handTracking !== state) return;
     if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime !== state.lastVideoTime) {
       state.lastVideoTime = video.currentTime;
+      if (time - state.lastLightCheck > 1600) {
+        state.lastLightCheck = time;
+        try {
+          state.lightCanvas.width = 16;
+          state.lightCanvas.height = 12;
+          const lightContext = state.lightCanvas.getContext('2d', { willReadFrequently: true });
+          lightContext.drawImage(video, 0, 0, 16, 12);
+          const pixels = lightContext.getImageData(0, 0, 16, 12).data;
+          let brightness = 0;
+          for (let offset = 0; offset < pixels.length; offset += 4) brightness += pixels[offset] * 0.2126 + pixels[offset + 1] * 0.7152 + pixels[offset + 2] * 0.0722;
+          state.lowLight = brightness / (pixels.length / 4) < 38;
+        } catch (error) { state.lowLight = false; }
+      }
       try { processGestures(state.recognizer.recognizeForVideo(video, time), state); }
       catch (error) { $('#gestureText').textContent = 'Tracking paused · show your hands clearly'; }
     }
@@ -2111,9 +2386,12 @@ function processGestures(result, state) {
     handCursor.classList.remove('visible', 'pinch');
     state.commandCandidate = null;
     state.commandFired = false;
-    setGestureCue('', 'Show your hands to begin');
+    state.noHandsSince ||= performance.now();
+    const missingLongEnough = performance.now() - state.noHandsSince > 2600;
+    setGestureCue('', missingLongEnough && state.lowLight ? 'Low light · face a light and keep hands visible' : missingLongEnough ? 'Hands not found · move closer or add light' : 'Show your hands to begin');
     return;
   }
+  state.noHandsSince = 0;
   state.filteredHands ||= new Map();
   state.pinchStates ||= new Map();
   const handedness = (index) => result.handednesses?.[index]?.[0]?.categoryName || 'hand-' + index;
@@ -2182,6 +2460,10 @@ function processGestures(result, state) {
   state.frameGestureTriggered = false;
 
   if (hands.length > 1 && labels.slice(0, 2).every((label) => label === 'Closed_Fist')) {
+    if (components.length < 2) {
+      setGestureCue('explode', 'This model has one part · explode is unavailable');
+      return;
+    }
     const first = palm(hands[0]);
     const second = palm(hands[1]);
     const span = Math.hypot(first.x - second.x, first.y - second.y);
@@ -2232,6 +2514,22 @@ function processGestures(result, state) {
   const primaryIndex = hands.length === 1 ? 0 : (pinchingIndex >= 0 ? pinchingIndex : indicatingIndex >= 0 ? indicatingIndex : 0);
   const points = hands[primaryIndex >= 0 ? primaryIndex : 0];
   const label = labels[primaryIndex >= 0 ? primaryIndex : 0];
+  if (hands.length === 1 && label === 'Closed_Fist') {
+    state.clutchSince ||= performance.now();
+    state.clutchActive = performance.now() - state.clutchSince > 280;
+    state.rotatePoint = null;
+    state.lastPinch = false;
+    throttle = 0;
+    setGestureCue('clutch', state.clutchActive ? 'Clutch held · movement paused' : 'Close your fist briefly to clutch');
+    return;
+  }
+  if (state.clutchActive) {
+    state.clutchActive = false;
+    state.clutchSince = 0;
+    setGestureCue('', 'Clutch released · controls live');
+    return;
+  }
+  state.clutchSince = 0;
   const indexTip = points[8];
   const pinch = pinches[primaryIndex >= 0 ? primaryIndex : 0];
   const openPalm = label === 'Open_Palm';
@@ -2244,13 +2542,13 @@ function processGestures(result, state) {
   };
 
   if (pinch) {
-    if ((engineMotion || soundEnabled) && handedness(primaryIndex >= 0 ? primaryIndex : 0) === 'Left') {
+    if ((engineMotion || soundEnabled) && handedness(primaryIndex >= 0 ? primaryIndex : 0) === speedHandPreference) {
       throttle = THREE.MathUtils.clamp(1 - point.y, 0, 1);
       placeCursor(true);
       state.snapDisabled = true;
       state.lastPinch = true;
       state.rotatePoint = null;
-      setGestureCue('speed', 'Left pinch · raise or lower to change speed');
+      setGestureCue('speed', `${speedHandPreference} pinch · raise or lower to change speed`);
       return;
     }
     throttle = 0;
@@ -2295,7 +2593,7 @@ function processGestures(result, state) {
   state.lastPinch = false;
   state.snapDisabled = false;
   state.pinchMoved = false;
-  if (!engineMotion || !pinches.some((value, index) => value && handedness(index) === 'Left')) throttle = 0;
+  if (!engineMotion || !pinches.some((value, index) => value && handedness(index) === speedHandPreference)) throttle = 0;
   if (label === 'Pointing_Up' || openPalm) {
     placeCursor(false);
     const bounds = canvas.getBoundingClientRect();
@@ -2349,6 +2647,28 @@ function recenterView() {
   } else focusModel();
   controls.update();
   showToast('View recentered');
+  playActionCue('reset');
+}
+
+function recalibrateGestures() {
+  if (!handTracking) return;
+  const state = handTracking;
+  state.previousSpan = null;
+  state.previousMidpoint = null;
+  state.rotatePoint = null;
+  state.hoveredId = null;
+  state.hoverCandidate = null;
+  state.pinchStartTime = 0;
+  state.pinchStartPoint = null;
+  state.pinchMoved = false;
+  state.snapDisabled = false;
+  state.clutchSince = 0;
+  state.clutchActive = false;
+  state.filteredHands.clear();
+  state.pinchStates.clear();
+  handCursor.classList.remove('visible', 'pinch');
+  setGestureCue('', 'Baseline reset · relax hands, then begin a new gesture');
+  showToast('Gesture baseline reset');
 }
 
 function setSoundEnabled(value, feedback = '') {
@@ -2371,8 +2691,352 @@ function setSoundEnabled(value, feedback = '') {
   return true;
 }
 
+function playActionCue(kind) {
+  if (!soundEnabled || !audioContext) return;
+  const notes = { lock: [690, 980], open: [220, 440], power: [180, 720], reset: [420, 640] }[kind] || [520];
+  const start = audioContext.currentTime;
+  for (const [index, frequency] of notes.entries()) {
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.value = frequency;
+    const offset = index * 0.055;
+    gain.gain.setValueAtTime(0.0001, start + offset);
+    gain.gain.exponentialRampToValueAtTime(0.025, start + offset + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.12);
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start(start + offset);
+    oscillator.stop(start + offset + 0.13);
+  }
+}
+
 function toggleSound() {
   setSoundEnabled(!soundEnabled);
+}
+
+function exportFilename(extension) {
+  const base = (projectInfo?.name || importedFile?.name?.replace(/\.glb$/i, '') || modelRoot.name || 'voir-object')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'voir-object';
+  return `${base}.${extension}`;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function createObjectManifest() {
+  return {
+    schema: 'voir.object-manifest/v1',
+    object: {
+      name: projectInfo?.name || importedFile?.name?.replace(/\.glb$/i, '') || modelRoot.name,
+      description: projectInfo?.notes || '',
+      category: projectInfo?.category || 'imported',
+      sound_key: projectInfo?.soundKey || inferSoundKey(projectInfo?.name || importedFile?.name || modelRoot.name),
+      model_source: importedFile ? 'imported-glb' : projectInfo?.generator || 'local-demo',
+      accuracy_note: projectInfo?.generator === 'gemini-research'
+        ? 'Research-backed labels with illustrative primitive geometry; verify each part before engineering use.'
+        : importedFile ? 'Imported geometry as supplied; source dimensions and part meanings may be unknown.' : 'Illustrative procedural geometry.',
+      citations: projectInfo?.sources || [],
+    },
+    parts: components.map((part) => {
+      const group = geometryById.get(part.id);
+      return {
+        id: part.id,
+        mesh_name: part.name,
+        summary: part.description || '',
+        anchor_local: part.home?.toArray() || (group ? group.position.toArray() : [0, 0, 0]),
+        explode_vector: part.explode?.toArray() || [0, 0, 0],
+        role: part.description || 'Imported mesh; role not verified.',
+        specs: { dimensions: part.dimensions || 'unknown', materials: part.materials || 'unknown', accuracy: part.accuracy || 'unknown' },
+        sound_key: part.soundKey || 'ambient',
+        sources: part.sources || [],
+      };
+    }),
+  };
+}
+
+async function exportManifest() {
+  downloadBlob(new Blob([JSON.stringify(createObjectManifest(), null, 2)], { type: 'application/json' }), exportFilename('manifest.json'));
+  showToast('Object manifest saved');
+}
+
+function escapeHtml(value) {
+  return String(value || '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+}
+
+function safeSourceUrl(value) {
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) ? url.href : '';
+  } catch (error) { return ''; }
+}
+
+function exportResearchSheet() {
+  const manifest = createObjectManifest();
+  const sources = manifest.object.citations || [];
+  const parts = manifest.parts.map((part) => `<article><h2>${escapeHtml(part.mesh_name)}</h2><p>${escapeHtml(part.summary)}</p><small>${escapeHtml(part.specs.dimensions)} · ${escapeHtml(part.specs.materials)} · ${escapeHtml(part.specs.accuracy)}</small></article>`).join('');
+  const links = sources.map((source) => safeSourceUrl(source.url) ? `<li><a href="${escapeHtml(safeSourceUrl(source.url))}">${escapeHtml(source.title)}</a></li>` : '').join('');
+  const image = projectInfo?.imageDataUrl ? `<img src="${projectInfo.imageDataUrl}" alt="Object reference" />` : '';
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escapeHtml(manifest.object.name)} · FORM study</title><style>body{max-width:850px;margin:50px auto;padding:0 28px;color:#161a1a;font:16px/1.55 system-ui,sans-serif}header{border-bottom:2px solid #162322;padding-bottom:20px}small,.meta{color:#5c6866}img{display:block;max-width:280px;max-height:280px;object-fit:contain;margin:22px 0}section{display:grid;grid-template-columns:1fr 1fr;gap:12px}article{break-inside:avoid;padding:14px;border:1px solid #cbd2d0;border-radius:8px}article h2{font-size:18px;margin:0 0 8px}article p{margin:0 0 9px}a{color:#14675f}@media(max-width:600px){body{margin:22px auto}section{grid-template-columns:1fr}}@media print{body{margin:0 auto}a{color:inherit}}</style></head><body><header><p class="meta">FORM · OBJECT RESEARCH SHEET</p><h1>${escapeHtml(manifest.object.name)}</h1><p>${escapeHtml(manifest.object.description || 'No description supplied.')}</p><p class="meta">${escapeHtml(manifest.object.accuracy_note)}</p></header>${image}<h2>Part inventory</h2><section>${parts}</section><h2>Research sources</h2>${links ? `<ul>${links}</ul>` : '<p>No citations were returned for this study.</p>'}<p class="meta">Generated from the current browser study. Use your browser print dialog to save as PDF.</p></body></html>`;
+  downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), exportFilename('html'));
+  showToast('Research sheet saved · open it to print or save PDF');
+}
+
+async function exportGlb() {
+  const exportRoot = modelRoot.clone(true);
+  const hologramObjects = [];
+  exportRoot.traverse((object) => {
+    if (object.userData.isHologramPoint || object.userData.isHologramShell) hologramObjects.push(object);
+    else object.visible = true;
+  });
+  for (const object of hologramObjects) object.parent?.remove(object);
+  try {
+    const data = await new GLTFExporter().parseAsync(exportRoot, { binary: true, onlyVisible: true });
+    downloadBlob(new Blob([data], { type: 'model/gltf-binary' }), exportFilename('glb'));
+    showToast('GLB model exported');
+  } catch (error) {
+    showToast(error.message || 'Could not export this model.', true);
+  }
+}
+
+function drawMediaCover(context, media, width, height, mirror = false) {
+  const mediaWidth = media.videoWidth || media.width;
+  const mediaHeight = media.videoHeight || media.height;
+  if (!mediaWidth || !mediaHeight) return;
+  const scale = Math.max(width / mediaWidth, height / mediaHeight);
+  const drawWidth = mediaWidth * scale;
+  const drawHeight = mediaHeight * scale;
+  context.save();
+  if (mirror) { context.translate(width, 0); context.scale(-1, 1); }
+  context.drawImage(media, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight);
+  context.restore();
+}
+
+function drawGestureOverlay(context, width, height) {
+  context.save();
+  context.translate(width, 0);
+  context.scale(-1, 1);
+  context.drawImage(handCanvas, 0, 0, width, height);
+  context.restore();
+}
+
+function drawViewportCanvas(context, source, width, height) {
+  context.save();
+  context.filter = hologramEnabled ? 'none' : 'grayscale(1) contrast(1.08)';
+  context.drawImage(source, 0, 0, width, height);
+  context.restore();
+}
+
+function renderClipFrame(now) {
+  if (clipRecorder?.state !== 'recording' || now - lastClipFrame < 33) return;
+  lastClipFrame = now;
+  const source = pepperGhostEnabled ? pepperCanvas : canvas;
+  if (clipCanvas.width !== source.width || clipCanvas.height !== source.height) {
+    clipCanvas.width = source.width;
+    clipCanvas.height = source.height;
+  }
+  if (handTracking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !pepperGhostEnabled) {
+    drawMediaCover(clipContext, video, clipCanvas.width, clipCanvas.height, true);
+    drawGestureOverlay(clipContext, clipCanvas.width, clipCanvas.height);
+  } else {
+    clipContext.fillStyle = hologramEnabled ? '#000' : '#080d10';
+    clipContext.fillRect(0, 0, clipCanvas.width, clipCanvas.height);
+  }
+  drawViewportCanvas(clipContext, source, clipCanvas.width, clipCanvas.height);
+}
+
+function captureScreenshot() {
+  const source = pepperGhostEnabled ? pepperCanvas : canvas;
+  const output = document.createElement('canvas');
+  output.width = source.width;
+  output.height = source.height;
+  const context = output.getContext('2d');
+  if (handTracking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !pepperGhostEnabled) {
+    drawMediaCover(context, video, output.width, output.height, true);
+    drawGestureOverlay(context, output.width, output.height);
+  } else {
+    context.fillStyle = hologramEnabled ? '#000' : '#080d10';
+    context.fillRect(0, 0, output.width, output.height);
+  }
+  drawViewportCanvas(context, source, output.width, output.height);
+  output.toBlob((blob) => {
+    if (!blob) { showToast('Screenshot capture failed.', true); return; }
+    downloadBlob(blob, exportFilename('png'));
+    showToast('3D view screenshot saved');
+  }, 'image/png');
+}
+
+function toggleClipRecording() {
+  const button = $('#recordClipButton');
+  if (clipRecorder?.state === 'recording') {
+    clipRecorder.stop();
+    button.classList.remove('active');
+    button.querySelector('span').textContent = 'Record clip';
+    return;
+  }
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+    showToast('Clip recording is not available in this browser.', true);
+    return;
+  }
+  try {
+    clipChunks = [];
+    clipRecorder = new MediaRecorder(clipCanvas.captureStream(30), { mimeType: 'video/webm' });
+    clipRecorder.ondataavailable = (event) => { if (event.data.size) clipChunks.push(event.data); };
+    clipRecorder.onstop = () => {
+      if (clipChunks.length) downloadBlob(new Blob(clipChunks, { type: 'video/webm' }), exportFilename('webm'));
+      clipChunks = [];
+      showToast('3D clip saved');
+    };
+    clipRecorder.start(250);
+    renderClipFrame(performance.now());
+    button.classList.add('active');
+    button.querySelector('span').textContent = 'Stop recording';
+    showToast('Recording 3D view · select Stop recording when ready');
+  } catch (error) {
+    showToast(error.message || 'Could not start recording.', true);
+  }
+}
+
+function askPartByVoice() {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) { showToast('Voice questions are not supported in this browser.', true); return; }
+  if (activeQuestionRecognizer) {
+    activeQuestionRecognizer.stop();
+    activeQuestionRecognizer = null;
+    $('#askPartButton span').textContent = 'Ask about this part';
+    return;
+  }
+  const part = components.find((item) => item.id === selectedId);
+  if (!part) { showToast('Select a part before asking a question.', true); return; }
+  const recognition = new Recognition();
+  recognition.lang = navigator.language || 'en-US';
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  activeQuestionRecognizer = recognition;
+  $('#askPartButton span').textContent = 'Listening… tap to cancel';
+  $('#partAnswer').textContent = 'Ask a question about ' + part.name + '.';
+  $('#partAnswer').classList.remove('hidden');
+  recognition.onresult = async (event) => {
+    const question = event.results?.[0]?.[0]?.transcript?.trim();
+    if (!question) return;
+    const button = $('#askPartButton');
+    button.disabled = true;
+    button.querySelector('span').textContent = 'Researching…';
+    $('#partAnswer').textContent = `Question: “${question}” · checking sources…`;
+    const questionController = new AbortController();
+    activeQuestionController = questionController;
+    try {
+      const response = await fetch('/api/ask', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        signal: questionController.signal,
+        body: JSON.stringify({
+          object_name: projectInfo?.name || modelRoot.name,
+          object_summary: projectAnalysis?.summary || projectInfo?.notes || '',
+          part_name: part.name,
+          part_description: part.description || '',
+          question,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Could not get an answer.');
+      const paragraph = document.createElement('span');
+      paragraph.textContent = data.answer;
+      const answer = $('#partAnswer');
+      answer.replaceChildren(paragraph);
+      if (data.limitations?.length) {
+        const note = document.createElement('small');
+        note.textContent = data.limitations.join(' · ');
+        answer.append(note);
+      }
+      for (const source of data.sources || []) {
+        const sourceUrl = safeSourceUrl(source.url);
+        if (!sourceUrl) continue;
+        const link = document.createElement('a');
+        link.href = sourceUrl; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = source.title;
+        answer.append(link);
+      }
+      if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
+        window.speechSynthesis.cancel();
+        const spoken = new SpeechSynthesisUtterance(data.answer);
+        spoken.rate = 1;
+        window.speechSynthesis.speak(spoken);
+      }
+    } catch (error) {
+      if (error.name !== 'AbortError') $('#partAnswer').textContent = error.message || 'Could not answer this question.';
+    } finally {
+      if (activeQuestionController === questionController) activeQuestionController = null;
+      button.disabled = false;
+      button.querySelector('span').textContent = 'Ask about this part';
+    }
+  };
+  recognition.onerror = (event) => {
+    $('#partAnswer').textContent = event.error === 'not-allowed' ? 'Microphone permission was denied.' : 'I could not hear that. Try again in a quieter place.';
+    $('#partAnswer').classList.remove('hidden');
+  };
+  recognition.onend = () => {
+    if (activeQuestionRecognizer !== recognition) return;
+    activeQuestionRecognizer = null;
+    if ($('#askPartButton').querySelector('span').textContent.startsWith('Listening')) $('#askPartButton').querySelector('span').textContent = 'Ask about this part';
+  };
+  try { recognition.start(); }
+  catch (error) { activeQuestionRecognizer = null; $('#askPartButton span').textContent = 'Ask about this part'; showToast('Could not start voice recognition.', true); }
+}
+
+function stopPartQuestion() {
+  if (activeQuestionRecognizer) {
+    const recognition = activeQuestionRecognizer;
+    activeQuestionRecognizer = null;
+    recognition.stop();
+  }
+  activeQuestionController?.abort();
+  activeQuestionController = null;
+  window.speechSynthesis?.cancel();
+  const button = $('#askPartButton');
+  if (button) {
+    button.disabled = false;
+    button.querySelector('span').textContent = 'Ask about this part';
+  }
+}
+
+function resetExperience() {
+  if (projectAwaitingModel) { returnToDemo(); return; }
+  closePartView();
+  if (importedFile || projectInfo?.generator) {
+    modelRoot.rotation.set(0, 0, 0);
+    for (const item of components) {
+      const group = geometryById.get(item.id);
+      if (group) group.position.copy(item.home);
+    }
+  } else {
+    buildV8();
+    $('#sceneTitle').innerHTML = 'V8 <span>ENGINE</span>';
+    $('#sceneTitle').dataset.imported = '';
+    $('#sceneType').textContent = '3D MODEL';
+    $('#sceneSubtitle').textContent = 'Pinch to rotate · two hands to move and scale';
+  }
+  exploded = false;
+  explosionAmount = 0;
+  setHologram(false);
+  setXray(false);
+  setMotion(false);
+  $('#explodeButton').classList.remove('active');
+  $('#explodeButton span').textContent = 'Explode';
+  selectedId = components[0]?.id || 'full-engine';
+  $('#partsDrawer').classList.add('hidden');
+  $('#partSearchInput').value = '';
+  updatePartCount();
+  updateSelection();
+  focusModel();
+  syncSoundButton();
+  updateStatus('Model ready', 'View reset · Space');
 }
 
 $('#gestureButton').addEventListener('click', async () => {
@@ -2382,18 +3046,40 @@ $('#gestureButton').addEventListener('click', async () => {
 });
 $('#exitGestureButton').addEventListener('click', () => stopHandTracking(true));
 $('#recenterButton').addEventListener('click', recenterView);
+$('#calibrateButton').addEventListener('click', recalibrateGestures);
 $('#explodeButton').addEventListener('click', () => setExploded(!exploded));
 $('#hologramButton').addEventListener('click', () => setHologram());
 $('#motionButton').addEventListener('click', () => setMotion(!engineMotion));
 $('#xrayButton').addEventListener('click', () => setXray());
 $('#soundButton').addEventListener('click', toggleSound);
 $('#customSoundButton').addEventListener('click', () => $('#soundFileInput').click());
+$('#partsButton').addEventListener('click', () => {
+  const open = $('#partsDrawer').classList.contains('hidden');
+  $('#partsDrawer').classList.toggle('hidden', !open);
+  if (open) { renderPartsDrawer(); $('#partSearchInput').focus(); }
+});
+$('#closePartsButton').addEventListener('click', () => $('#partsDrawer').classList.add('hidden'));
+$('#partSearchInput').addEventListener('input', renderPartsDrawer);
+$('#handPreferenceButton').addEventListener('click', () => {
+  speedHandPreference = speedHandPreference === 'Left' ? 'Right' : 'Left';
+  $('#handPreferenceButton').textContent = `Speed hand: ${speedHandPreference.toLowerCase()}`;
+  try { localStorage.setItem('voir-speed-hand', speedHandPreference); } catch (error) { /* optional preference */ }
+  showToast(`${speedHandPreference} hand controls speed`);
+});
+$('#pepperGhostButton').addEventListener('click', () => togglePepperGhost());
+$('#qualityButton').addEventListener('click', setQuality);
+$('#exportGlbButton').addEventListener('click', exportGlb);
+$('#exportManifestButton').addEventListener('click', exportManifest);
+$('#screenshotButton').addEventListener('click', captureScreenshot);
+$('#recordClipButton').addEventListener('click', toggleClipRecording);
+$('#exportResearchSheetButton').addEventListener('click', exportResearchSheet);
+$('#askPartButton').addEventListener('click', askPartByVoice);
 $('#moreControlsButton').addEventListener('click', () => {
   const open = $('#moreControls').classList.contains('hidden');
   $('#moreControls').classList.toggle('hidden', !open);
   $('#moreControlsButton').setAttribute('aria-expanded', String(open));
 });
-for (const id of ['hologramButton', 'xrayButton', 'soundButton', 'customSoundButton']) {
+for (const id of ['hologramButton', 'xrayButton', 'soundButton', 'customSoundButton', 'pepperGhostButton', 'qualityButton', 'exportGlbButton', 'exportManifestButton', 'exportResearchSheetButton', 'screenshotButton', 'recordClipButton']) {
   $('#' + id).addEventListener('click', () => {
     $('#moreControls').classList.add('hidden');
     $('#moreControlsButton').setAttribute('aria-expanded', 'false');
@@ -2455,39 +3141,7 @@ $('#referenceFilesInput').addEventListener('change', (event) => {
     $('#referenceStatus').textContent = 'Image selected locally. It is sent to Gemini when you create the study.';
   }
 });
-$('#resetButton').addEventListener('click', () => {
-  if (projectAwaitingModel) { returnToDemo(); return; }
-  closePartView();
-  if (importedFile || projectInfo?.generator) {
-    modelRoot.rotation.set(0, 0, 0);
-    for (const item of components) {
-      const group = geometryById.get(item.id);
-      if (group) group.position.copy(item.home);
-    }
-  } else {
-    buildV8();
-    $('#sceneTitle').innerHTML = 'V8 <span>ENGINE</span>';
-    $('#sceneTitle').dataset.imported = '';
-    $('#sceneType').textContent = '3D MODEL';
-    $('#sceneSubtitle').textContent = 'Pinch to rotate · two hands to move and scale';
-  }
-  exploded = false;
-  explosionAmount = 0;
-  hologramEnabled = false;
-  hologramMix = 0;
-  xrayEnabled = false;
-  setMotion(false);
-  $('#explodeButton').classList.remove('active');
-  $('#explodeButton span').textContent = 'Explode';
-  $('#hologramButton').classList.remove('active');
-  $('#hologramButton span').textContent = 'Hologram';
-  $('#xrayButton').classList.remove('active');
-  selectedId = 'full-engine';
-  updateSelection();
-  focusModel();
-  syncSoundButton();
-  updateStatus('Model ready', 'View reset');
-});
+$('#resetButton').addEventListener('click', resetExperience);
 $('#importModelButton').addEventListener('click', () => $('#modelFileInput').click());
 $('#modelFileInput').addEventListener('change', (event) => {
   const file = event.target.files && event.target.files[0];
@@ -2507,12 +3161,15 @@ window.addEventListener('keydown', (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLButtonElement) return;
   if (event.key.toLowerCase() === 'g') $('#gestureButton').click();
   if (event.key.toLowerCase() === 'e') setExploded(!exploded);
-  if (event.key.toLowerCase() === 'm') setXray();
+  if (event.key.toLowerCase() === 'h') setHologram();
+  if (event.key.toLowerCase() === 'm') toggleSound();
+  if (event.key.toLowerCase() === 'x') setXray();
+  if (event.key.toLowerCase() === 'r') recenterView();
   if (event.key === 'Escape') {
     if (handTracking) stopHandTracking(true);
   }
   if (event.key === 'Enter' && !event.repeat) setMotion(!engineMotion);
-  if (event.code === 'Space') { event.preventDefault(); setMotion(!engineMotion); }
+  if (event.code === 'Space') { event.preventDefault(); resetExperience(); }
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
@@ -2522,6 +3179,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 buildV8();
+$('#handPreferenceButton').textContent = `Speed hand: ${speedHandPreference.toLowerCase()}`;
 syncSoundButton();
 focusModel();
 updateStatus('Model ready', 'Ready to explore');
