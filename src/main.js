@@ -142,6 +142,8 @@ let projectInfo = null;
 let projectAnalysis = null;
 let projectAwaitingModel = false;
 let referenceFiles = [];
+let generatedReferenceImage = null;
+let referencePreviewUrl = null;
 let guideStep = 0;
 let guideAuto = false;
 let objectAudio = null;
@@ -429,6 +431,9 @@ function addConceptPart(id, name, position, explode, description, build) {
 function detectConceptType(prompt) {
   const text = prompt.toLowerCase();
   const choices = [
+    ['human-body', /\b(human[\s-]?body|human[\s-]?anatomy|anatomy|anatomical|skeleton)\b/],
+    ['dam', /\b(dams?|reservoirs?|hydroelectric(?:\s+(?:dam|plant|power))?)\b/],
+    ['nuclear-reactor', /\b(nuclear[\s-]?reactors?|reactor vessels?|power reactors?|nuclear power plants?)\b/],
     ['lamp', /\b(lamp|lantern|light fixture)\b/],
     ['mug', /\b(mug|cup|beaker)\b/],
     ['bottle', /\b(bottle|thermos|flask)\b/],
@@ -462,8 +467,224 @@ function buildLocalConcept(prompt, title, type = detectConceptType(prompt)) {
   const dark = materials.dark;
   const glass = conceptMaterial(0x17333a, 0.45, 0.2);
   const glow = materials.glow;
+  const organRed = conceptMaterial(0xc4494c, 0.08, 0.78);
+  const organPink = conceptMaterial(0xd8787c, 0.08, 0.8);
+  const organBrown = conceptMaterial(0x895143, 0.06, 0.86);
 
-  if (type === 'car') {
+  if (type === 'human-body') {
+    const shell = new THREE.MeshStandardMaterial({ color: 0x87b9b5, roughness: 0.5, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+    const bone = conceptMaterial(0xd2c9ad, 0.08, 0.82);
+    addConceptPart('body-outline', 'Transparent body outline', [0, 0.05, 0], [0, 0.1, -0.7], 'Cutaway silhouette showing the major structures inside; not a medical model.', (group) => {
+      addConceptSphere(group, 0.3, [0, 1.35, 0], shell);
+      addConceptSphere(group, 0.5, [0, 0.55, 0], shell);
+      addConceptSphere(group, 0.36, [0, -0.02, 0], shell);
+      for (const side of [-1, 1]) {
+        addCylinder(group, 0.12, 0.72, [side * 0.61, 0.45, 0], shell, [0, 1, 0]);
+        addCylinder(group, 0.1, 0.66, [side * 0.62, -0.45, 0], shell, [0, 1, 0]);
+        addCylinder(group, 0.15, 0.72, [side * 0.25, -0.95, 0], shell, [0, 1, 0]);
+      }
+    });
+    addConceptPart('skull', 'Skull and jaw', [0, 0, 0], [0, 0.65, 0.3], 'Simplified skull, jaw, and eye openings.', (group) => {
+      addConceptSphere(group, 0.31, [0, 0.1, 0], bone);
+      addBox(group, [0.3, 0.15, 0.24], [0, -0.19, 0.11], bone, false);
+      for (const x of [-0.12, 0.12]) addConceptSphere(group, 0.065, [x, 0.08, 0.25], dark);
+      addCylinder(group, 0.035, 0.23, [0, 0.05, 0.29], bone, [0, 1, 0], 16);
+    });
+    addConceptPart('spine', 'Spine and vertebrae', [0, 0.15, -0.12], [0, 0.25, -0.35], 'A row of stylized vertebrae running from the neck to the pelvis.', (group) => {
+      for (let index = 0; index < 16; index++) {
+        const y = 0.98 - index * 0.11;
+        addConceptSphere(group, index < 7 ? 0.055 : 0.07, [0, y, 0], bone);
+      }
+      addConceptSphere(group, 0.12, [0, 0.06, 0], bone);
+    });
+    addConceptPart('rib-cage', 'Rib cage', [0, 0.33, 0], [0, 0.5, 0.1], 'Paired curved ribs protect the chest cavity in this simplified cutaway.', (group) => {
+      for (let level = 0; level < 7; level++) {
+        const y = 0.75 - level * 0.13;
+        for (const side of [-1, 1]) {
+          addTube(group, [[0, y, 0], [side * 0.24, y + 0.04, 0.12], [side * 0.43, y - 0.03, 0.12], [side * 0.48, y - 0.12, 0]], 0.025, bone);
+        }
+      }
+    });
+    addConceptPart('organs', 'Heart, lungs, and abdominal organs', [0, 0.25, 0.08], [0.2, 0.45, 0.55], 'Major organ forms are placed for learning context; shapes and locations are illustrative.', (group) => {
+      addConceptSphere(group, 0.2, [-0.18, 0.38, 0.08], organPink);
+      addConceptSphere(group, 0.2, [0.18, 0.38, 0.08], organPink);
+      addConceptSphere(group, 0.14, [0, 0.34, 0.2], organRed);
+      addConceptSphere(group, 0.24, [0.18, -0.05, 0.02], organBrown);
+      addConceptSphere(group, 0.19, [-0.13, -0.23, 0.06], organPink);
+      const intestine = new THREE.Mesh(new THREE.TorusKnotGeometry(0.17, 0.05, 80, 8, 2, 3), organPink.clone());
+      intestine.scale.set(1.15, 0.8, 0.72); intestine.position.set(0, -0.38, 0.1); group.add(intestine);
+    });
+    addConceptPart('pelvis', 'Pelvis', [0, -0.52, 0], [0, -0.35, 0.2], 'Simplified pelvic girdle joining the spine to both legs.', (group) => {
+      addConceptSphere(group, 0.28, [0, 0, 0], bone);
+      for (const side of [-1, 1]) addTube(group, [[0, 0.08, 0], [side * 0.24, 0.02, 0.12], [side * 0.34, -0.22, 0.06], [side * 0.2, -0.3, 0]], 0.075, bone);
+    });
+    addConceptPart('arms', 'Arms and hands', [0, 0, 0], [0.9, 0, 0], 'Upper arms, forearms, and simple hand shapes.', (group) => {
+      for (const side of [-1, 1]) {
+        addCylinder(group, 0.09, 0.48, [side * 0.48, 0.48, 0], bone, [side * 0.4, -1, 0]);
+        addConceptSphere(group, 0.09, [side * 0.69, 0.22, 0], bone);
+        addCylinder(group, 0.075, 0.42, [side * 0.75, -0.02, 0], bone, [side * 0.15, -1, 0]);
+        addConceptSphere(group, 0.105, [side * 0.79, -0.25, 0.02], bone);
+        for (let finger = 0; finger < 4; finger++) addCylinder(group, 0.018, 0.12, [side * (0.7 + finger * 0.055), -0.33, 0.05], bone, [0, -1, 0], 12);
+      }
+    });
+    addConceptPart('legs', 'Legs and feet', [0, -0.95, 0], [0, -0.8, 0], 'Stylized thigh, lower-leg, ankle, and foot bone groups.', (group) => {
+      for (const side of [-1, 1]) {
+        addCylinder(group, 0.105, 0.63, [side * 0.21, 0.23, 0], bone, [0, -1, 0]);
+        addConceptSphere(group, 0.09, [side * 0.21, -0.11, 0.02], bone);
+        addCylinder(group, 0.075, 0.63, [side * 0.21, -0.42, 0.02], bone, [0, -1, 0]);
+        addBox(group, [0.17, 0.12, 0.38], [side * 0.21, -0.81, 0.16], bone, false);
+      }
+    });
+    addConceptPart('circulation', 'Heart and major blood vessels', [0, 0.08, 0.13], [0.65, 0.4, 0.5], 'Large vessel paths connect the heart region with the limbs; not a complete vascular map.', (group) => {
+      addTube(group, [[0, 0.62, 0.1], [0, 0.34, 0.12], [0, -0.28, 0.1], [0, -0.72, 0.08]], 0.045, organRed);
+      for (const side of [-1, 1]) {
+        addTube(group, [[0, 0.38, 0.12], [side * 0.3, 0.45, 0.12], [side * 0.7, 0.1, 0.08], [side * 0.78, -0.3, 0.08]], 0.025, organRed);
+        addTube(group, [[0, -0.55, 0.08], [side * 0.18, -0.73, 0.1], [side * 0.22, -1.2, 0.08]], 0.025, materials.bright);
+      }
+    });
+    addConceptPart('nervous-system', 'Brain and spinal nerves', [0, 0.58, -0.1], [0.4, 0.5, -0.4], 'A simplified brain and branching nerve paths; small nerves are omitted.', (group) => {
+      addConceptSphere(group, 0.2, [0, 0.83, 0.02], materials.glow);
+      addTube(group, [[0, 0.67, 0.02], [0, 0.36, 0.03], [0, -0.15, 0.02], [0, -0.65, 0.02]], 0.035, materials.glow);
+      for (const side of [-1, 1]) {
+        addTube(group, [[0, 0.43, 0.02], [side * 0.35, 0.33, 0.04], [side * 0.74, -0.1, 0.02]], 0.02, materials.glow);
+        addTube(group, [[0, -0.32, 0.02], [side * 0.19, -0.64, 0.02], [side * 0.23, -1.13, 0.02]], 0.02, materials.glow);
+      }
+    });
+  } else if (type === 'dam') {
+    const water = new THREE.MeshStandardMaterial({ color: 0x277f98, roughness: 0.22, metalness: 0.28, transparent: true, opacity: 0.68 });
+    addConceptPart('reservoir', 'Reservoir', [0, 0.7, -0.65], [0, 0.75, -0.65], 'Upstream reservoir surface and water volume; capacity and water level are illustrative.', (group) => {
+      addBox(group, [2.35, 0.12, 1.25], [0, 0, 0], water, false);
+      for (let index = 0; index < 5; index++) addTube(group, [[-0.95 + index * 0.42, 0.09, -0.46], [-0.75 + index * 0.42, 0.1, 0.05]], 0.012, materials.bright);
+    });
+    addConceptPart('dam-wall', 'Concrete dam wall', [0, 0.05, 0], [0, 0.25, 0], 'Main gravity-style wall block, drawn schematically and without site-specific dimensions.', (group) => {
+      addBox(group, [2.35, 1.25, 0.5], [0, 0, 0], body);
+      addBox(group, [2.05, 0.1, 0.58], [0, 0.68, 0], trim, false);
+      for (const x of [-0.75, 0, 0.75]) addBox(group, [0.035, 1.1, 0.52], [x, 0, 0], dark, false);
+    });
+    addConceptPart('abutments', 'Side abutments and valley', [0, -0.04, 0], [1.05, 0, 0.3], 'Simplified valley sides that support and connect to the dam structure.', (group) => {
+      for (const side of [-1, 1]) {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), materials.case.clone());
+        rock.scale.set(1.2, 1.4, 1.05); rock.position.set(side * 1.28, 0.2, -0.05); rock.castShadow = true; group.add(rock);
+      }
+    });
+    addConceptPart('spillway', 'Spillway and gates', [0, 0.14, 0.3], [0.2, 0.7, 0.45], 'Overflow gates and a simplified downstream discharge path.', (group) => {
+      addBox(group, [1.55, 0.1, 0.65], [0, 0.56, 0.2], trim, false);
+      for (let gate = 0; gate < 4; gate++) addBox(group, [0.11, 0.42, 0.18], [-0.58 + gate * 0.39, 0.29, 0.24], dark, false);
+      for (const x of [-0.58, -0.19, 0.2, 0.59]) addTube(group, [[x, 0.08, 0.48], [x + 0.1, -0.15, 0.78], [x + 0.18, -0.4, 1.08]], 0.045, water);
+    });
+    addConceptPart('intake', 'Intake tower and screens', [-0.73, 0.31, -0.3], [0, 0.65, -0.4], 'Water intake tower and coarse screen bars.', (group) => {
+      addCylinder(group, 0.22, 0.9, [0, 0.18, 0], trim, [0, 1, 0], 28);
+      for (let index = 0; index < 6; index++) addBox(group, [0.025, 0.42, 0.025], [-0.14 + index * 0.056, -0.1, 0.2], dark, false);
+      addBox(group, [0.48, 0.06, 0.48], [0, 0.66, 0], dark, false);
+    });
+    addConceptPart('penstocks', 'Penstocks and valves', [0.42, -0.15, 0.28], [0.8, -0.2, 0.4], 'Pressure conduits from the intake toward the powerhouse; routing is schematic.', (group) => {
+      for (const x of [-0.12, 0.12]) {
+        addTube(group, [[x - 0.45, 0.62, -0.55], [x - 0.3, 0.2, 0.1], [x, -0.28, 0.64], [x + 0.15, -0.42, 0.88]], 0.065, materials.bright);
+        addCylinder(group, 0.105, 0.07, [x, -0.31, 0.7], organRed, [0, 0, 1], 20);
+      }
+    });
+    addConceptPart('powerhouse', 'Powerhouse', [0.68, -0.47, 0.78], [0.85, -0.4, 0.5], 'Building that houses the illustrative turbine-generator set.', (group) => {
+      addBox(group, [1.0, 0.5, 0.7], [0, 0, 0], body);
+      addBox(group, [0.8, 0.08, 0.75], [0, 0.3, 0], trim, false);
+      addBox(group, [0.52, 0.3, 0.04], [0, -0.05, 0.37], glass, false);
+      addBox(group, [0.12, 0.28, 0.05], [-0.36, -0.1, 0.38], dark, false);
+    });
+    addConceptPart('turbine-generator', 'Turbine and generator', [0.68, -0.49, 0.7], [0.95, -0.2, 0.7], 'Simplified runner, shaft, and generator forms. Output is not simulated.', (group) => {
+      addCylinder(group, 0.22, 0.42, [-0.23, 0, 0], materials.copper, [1, 0, 0]);
+      addCylinder(group, 0.18, 0.45, [0.22, 0, 0], trim, [1, 0, 0]);
+      addCylinder(group, 0.08, 0.96, [0, 0, 0], dark, [1, 0, 0]);
+      for (let blade = 0; blade < 7; blade++) {
+        const angle = blade * Math.PI * 2 / 7;
+        addBox(group, [0.06, 0.2, 0.045], [-0.34, Math.cos(angle) * 0.18, Math.sin(angle) * 0.18], materials.glow, false).rotation.x = angle;
+      }
+    });
+    addConceptPart('tailrace', 'Tailrace and downstream flow', [0.2, -0.9, 1.1], [0.1, -0.5, 0.8], 'Water channel leaving the powerhouse and returning to the river.', (group) => {
+      addBox(group, [2.3, 0.09, 0.9], [0, 0, 0], water, false);
+      for (let row = 0; row < 4; row++) addTube(group, [[-0.95, 0.055, -0.25 + row * 0.16], [0.95, 0.055, -0.25 + row * 0.16]], 0.012, materials.bright);
+    });
+    addConceptPart('foundation', 'Foundation and bedrock', [0, -0.85, 0.1], [0, -0.8, -0.1], 'Schematic bedrock base beneath the dam and outlet structures.', (group) => {
+      const base = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.25, 1.65), materials.case.clone());
+      base.position.y = -0.05; base.castShadow = true; group.add(base);
+    });
+    addConceptPart('transmission', 'Switchyard and transmission lines', [0.97, -0.03, -0.4], [1, 0.5, -0.5], 'Small schematic switchyard and outgoing high-voltage lines.', (group) => {
+      for (const x of [-0.25, 0, 0.25]) {
+        addBox(group, [0.035, 0.65, 0.035], [x, 0, 0], trim, false);
+        addBox(group, [0.3, 0.035, 0.035], [x, 0.25, 0], trim, false);
+      }
+      addTube(group, [[0.25, 0.28, 0], [0.55, 0.38, -0.05], [0.88, 0.3, -0.1]], 0.018, materials.glow);
+    });
+  } else if (type === 'nuclear-reactor') {
+    const vessel = conceptMaterial(0x52656b, 0.68, 0.31);
+    const coolant = new THREE.MeshStandardMaterial({ color: 0x3c9da5, emissive: 0x0d4446, emissiveIntensity: 0.35, metalness: 0.36, roughness: 0.32 });
+    addConceptPart('foundation', 'Containment foundation', [0, -0.8, 0], [0, -0.7, 0], 'Large structural base for the simplified plant assembly.', (group) => {
+      addCylinder(group, 1.0, 0.2, [0, 0, 0], dark, [0, 1, 0], 48);
+      addCylinder(group, 0.9, 0.07, [0, 0.14, 0], trim, [0, 1, 0], 48);
+    });
+    addConceptPart('containment', 'Containment building', [0, 0.42, 0], [0, 0.7, 0], 'A high-level containment outline; shape and wall details are schematic.', (group) => {
+      addCylinder(group, 0.77, 1.2, [0, -0.1, 0], body, [0, 1, 0], 40);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.77, 36, 20, 0, Math.PI * 2, 0, Math.PI / 2), body.clone());
+      dome.position.y = 0.5; dome.castShadow = true; group.add(dome);
+      addBox(group, [0.3, 0.38, 0.06], [0, -0.48, 0.76], dark, false);
+    });
+    addConceptPart('reactor-vessel', 'Reactor pressure vessel', [0, 0.1, 0], [0.1, 0.45, 0.3], 'Illustrative pressure vessel inside containment; no plant-specific design values.', (group) => {
+      addCylinder(group, 0.34, 0.95, [0, 0, 0], vessel, [0, 1, 0], 36);
+      addConceptSphere(group, 0.34, [0, 0.48, 0], vessel);
+      addConceptSphere(group, 0.34, [0, -0.48, 0], vessel);
+      addCylinder(group, 0.24, 0.18, [0, 0.56, 0], materials.bright, [0, 1, 0], 28);
+    });
+    addConceptPart('reactor-core', 'Core and fuel assembly region', [0, 0.04, 0], [0, 0.15, 0.1], 'A small central core symbol; fuel assembly geometry is intentionally not represented.', (group) => {
+      addCylinder(group, 0.22, 0.54, [0, 0, 0], materials.copper, [0, 1, 0], 28);
+      for (let index = 0; index < 9; index++) {
+        const x = (index % 3 - 1) * 0.11;
+        const z = (Math.floor(index / 3) - 1) * 0.11;
+        addCylinder(group, 0.025, 0.46, [x, 0.02, z], materials.glow, [0, 1, 0], 12);
+      }
+    });
+    addConceptPart('control-rods', 'Control rod drives', [0, 0.69, 0], [0, 0.8, 0], 'Simplified drive assemblies above the vessel; operation is not animated.', (group) => {
+      for (let index = 0; index < 7; index++) {
+        const x = (index % 3 - 1) * 0.15;
+        const z = (Math.floor(index / 3) - 1) * 0.15;
+        addCylinder(group, 0.035, 0.28, [x, 0, z], trim, [0, 1, 0], 14);
+        addCylinder(group, 0.055, 0.08, [x, 0.16, z], materials.copper, [0, 1, 0], 14);
+      }
+    });
+    addConceptPart('steam-generators', 'Steam generators', [0.78, 0.12, 0], [0.85, 0.35, 0], 'Two heat-exchanger vessel forms connected to the primary loop.', (group) => {
+      for (const x of [-0.2, 0.2]) {
+        addCylinder(group, 0.16, 0.74, [x, 0, 0], vessel, [0, 1, 0], 24);
+        addConceptSphere(group, 0.16, [x, 0.37, 0], vessel);
+        addConceptSphere(group, 0.16, [x, -0.37, 0], vessel);
+      }
+    });
+    addConceptPart('coolant-loop', 'Primary coolant loop and pumps', [0.38, -0.05, 0.15], [0.95, -0.1, 0.4], 'Schematic piping loop and pump forms; flow conditions are not simulated.', (group) => {
+      for (const side of [-1, 1]) {
+        addTube(group, [[0, 0.35, 0], [side * 0.35, 0.38, 0], [side * 0.56, 0.1, 0], [side * 0.3, -0.2, 0]], 0.045, coolant);
+        addCylinder(group, 0.12, 0.16, [side * 0.3, -0.22, 0], materials.copper, [0, 1, 0], 20);
+        addTube(group, [[side * 0.3, -0.3, 0], [side * 0.42, -0.46, 0], [0, -0.42, 0]], 0.045, coolant);
+      }
+    });
+    addConceptPart('turbine', 'Steam turbine', [0, -0.45, 0.82], [0, -0.35, 0.8], 'A simplified turbine train outside the containment building.', (group) => {
+      for (const [x, radius, length] of [[-0.38, 0.2, 0.34], [0.08, 0.15, 0.28], [0.42, 0.11, 0.2]]) addCylinder(group, radius, length, [x, 0, 0], trim, [1, 0, 0], 28);
+      addCylinder(group, 0.045, 1.05, [0.08, 0, 0], dark, [1, 0, 0], 18);
+    });
+    addConceptPart('generator', 'Electrical generator', [0.7, -0.43, 0.82], [0.95, -0.2, 0.7], 'Generator casing linked to the turbine shaft; electrical output is not simulated.', (group) => {
+      addCylinder(group, 0.28, 0.45, [0, 0, 0], body, [1, 0, 0], 32);
+      addCylinder(group, 0.18, 0.08, [0.25, 0, 0], materials.glow, [1, 0, 0], 24);
+      for (let index = 0; index < 8; index++) addBox(group, [0.03, 0.48, 0.07], [-0.1, 0, -0.23 + index * 0.065], trim, false);
+    });
+    addConceptPart('condenser', 'Condenser and feedwater', [0.3, -0.85, 0.8], [0.35, -0.75, 0.7], 'A condenser block and return line linking the secondary cycle at a high level.', (group) => {
+      addBox(group, [0.75, 0.32, 0.5], [0, 0, 0], vessel);
+      for (let index = 0; index < 6; index++) addTube(group, [[-0.28 + index * 0.11, -0.12, -0.2], [-0.28 + index * 0.11, 0.12, 0.2]], 0.018, materials.glow);
+    });
+    addConceptPart('cooling', 'Cooling towers and heat rejection', [-0.92, -0.38, 0], [-1, -0.3, -0.35], 'Two stylized cooling towers show heat rejection; they are not to scale.', (group) => {
+      for (const x of [-0.2, 0.2]) {
+        const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.9, 32, 1, true), materials.case.clone());
+        tower.position.set(x, 0, 0); tower.castShadow = true; group.add(tower);
+        addBox(group, [0.45, 0.06, 0.45], [x, -0.45, 0], trim, false);
+        const steam = new THREE.Mesh(new THREE.SphereGeometry(0.18, 18, 12), new THREE.MeshBasicMaterial({ color: 0x8ae5de, transparent: true, opacity: 0.25 }));
+        steam.scale.set(1, 1.45, 1); steam.position.set(x, 0.62, 0); group.add(steam);
+      }
+    });
+  } else if (type === 'car') {
     addConceptPart('body', 'Body shell', [0, 0.05, 0], [0, 0.4, 0], 'Main body and lower chassis.', (group) => {
       addBox(group, [2.5, 0.46, 1.2], [0, -0.18, 0], body);
       addBox(group, [1.14, 0.08, 1.05], [0, -0.44, 0], dark, false);
@@ -692,26 +913,27 @@ function clearForNewGeneratedModel() {
   $('#explodeButton span').textContent = 'Explode';
 }
 
-function generateLocalObject(prompt) {
+function generateLocalObject(prompt, requestedName = '') {
   const cleanPrompt = prompt.trim();
-  if (!cleanPrompt) {
-    $('#referenceStatus').textContent = 'Describe the object first, or choose an example above.';
+  const conceptText = `${requestedName} ${cleanPrompt}`.trim();
+  if (!conceptText) {
+    $('#referenceStatus').textContent = 'Add an object name first.';
     $('#projectBriefInput').focus();
     return;
   }
-  const type = detectConceptType(cleanPrompt);
-  const displayName = type === 'concept' ? cleanPrompt.replace(/^(a|an|the)\s+/i, '').split(/\s+/).slice(0, 5).join(' ') : type;
+  const type = detectConceptType(conceptText);
+  const displayName = requestedName.trim() || (type === 'concept' ? cleanPrompt.replace(/^(a|an|the)\s+/i, '').split(/\s+/).slice(0, 5).join(' ') : ({ 'human-body': 'Human body', 'nuclear-reactor': 'Nuclear reactor' }[type] || type));
   const title = displayName.slice(0, 32).replace(/^\w/, (character) => character.toUpperCase()) || 'New object';
   projectInfo = { name: title, notes: cleanPrompt, generator: 'local-procedural', category: type };
   projectAnalysis = null;
   clearForNewGeneratedModel();
   modelRoot.name = title;
-  buildLocalConcept(cleanPrompt, title, type);
-  selectedId = 'full-engine';
+  buildLocalConcept(conceptText, title, type);
+  selectedId = components[0]?.id || 'full-engine';
   $('#emptyProject').classList.add('hidden');
   $('#sceneTitle').textContent = title.toUpperCase();
   $('#sceneTitle').dataset.imported = 'true';
-  $('#sceneType').textContent = 'FREE PREVIEW';
+  $('#sceneType').textContent = 'LOCAL PREVIEW';
   $('#sceneSubtitle').textContent = 'Local procedural concept · approximate geometry';
   setModelReady(true);
   updatePartCount();
@@ -721,6 +943,182 @@ function generateLocalObject(prompt) {
   closeProjectDialog();
   updateStatus('Preview ready', 'Free local concept · editable and gesture-ready');
   showToast('Free 3D preview ready · ' + type);
+}
+
+function buildGeminiStudy(result, name, description, imageDataUrl = null) {
+  const title = (name.trim() || result.subject || 'New object').slice(0, 32);
+  const type = detectConceptType(`${title} ${description}`);
+  const palette = [0x4ba9a1, 0x448ab2, 0xb47a4d, 0x6d8b6a, 0x9680b8, 0xb39955, 0x57939f, 0xb16865];
+  projectInfo = { name: title, notes: description, generator: 'gemini-research', category: result.category || type, sources: result.sources || [], imageDataUrl };
+  projectAnalysis = result;
+  clearForNewGeneratedModel();
+  modelRoot.name = title;
+
+  for (const [index, item] of (result.components || []).slice(0, 16).entries()) {
+    const id = `research-${index}-${item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28)}`;
+    const position = (item.position || [0, 0, 0]).map((value) => THREE.MathUtils.clamp(Number(value) || 0, -1.8, 1.8));
+    const dimensions = (item.dimensions || [0.5, 0.5, 0.5]).map((value) => THREE.MathUtils.clamp(Math.abs(Number(value) || 0.5), 0.08, 1.8));
+    const direction = new THREE.Vector3(...position);
+    if (direction.lengthSq() < 0.06) direction.set(Math.cos(index * 2.3), Math.sin(index * 1.7), index % 2 ? 0.4 : -0.4);
+    direction.normalize().multiplyScalar(0.8);
+    const material = conceptMaterial(palette[index % palette.length], 0.24, 0.37);
+    addPart(id, item.name, position, direction.toArray(), (item.description || 'AI researched object component.') + ` (${item.provenance || 'inferred'} · ${Math.round((item.confidence || 0) * 100)}% confidence)`, (group) => {
+      let mesh;
+      if (item.geometry === 'sphere') {
+        mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 30, 20), material.clone());
+        mesh.scale.set(dimensions[0] / 2, dimensions[1] / 2, dimensions[2] / 2);
+      } else if (item.geometry === 'cylinder') {
+        mesh = addCylinder(group, 0.5, 1, [0, 0, 0], material, [0, 1, 0], 32);
+        mesh.scale.set(dimensions[0], dimensions[1], dimensions[2]);
+      } else if (item.geometry === 'torus') {
+        mesh = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.16, 14, 36), material.clone());
+        mesh.scale.set(dimensions[0], dimensions[1], dimensions[2]);
+      } else {
+        mesh = new THREE.Mesh(new THREE.BoxGeometry(...dimensions), material.clone());
+      }
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      if (mesh.parent !== group) group.add(mesh);
+    });
+    const part = components[components.length - 1];
+    part.source = result.sources?.length ? 'Gemini research · Google Search' : 'Gemini-assisted object study';
+    part.dimensions = 'Normalized concept scale';
+    part.materials = 'Illustrative study material';
+    part.accuracy = 'Illustrative geometry · source links describe the object';
+    part.sources = result.sources || [];
+  }
+
+  if (!components.length) throw new Error('Gemini did not return any parts for this object.');
+  selectedId = components[0].id;
+  $('#emptyProject').classList.add('hidden');
+  $('#sceneTitle').textContent = title.toUpperCase();
+  $('#sceneTitle').dataset.imported = 'true';
+  $('#sceneType').textContent = 'AI STUDY';
+  $('#sceneSubtitle').textContent = 'Source-researched details · illustrative 3D geometry';
+  setModelReady(true);
+  updatePartCount();
+  updateSelection();
+  focusModel();
+  syncSoundButton();
+  closeProjectDialog();
+  updateStatus('Research study ready', result.sources?.length ? `${result.sources.length} cited sources · geometry is illustrative` : 'Gemini returned no citations · geometry is illustrative');
+  showToast('Object study ready · ' + components.length + ' interactive parts');
+}
+
+function showReferenceImage(source, label) {
+  if (referencePreviewUrl) URL.revokeObjectURL(referencePreviewUrl);
+  referencePreviewUrl = source.startsWith('blob:') ? source : null;
+  $('#objectImagePreview').src = source;
+  $('#objectImagePreview').classList.remove('hidden');
+  $('#removeReferenceImageButton').classList.remove('hidden');
+  $('#referenceFileLabel').textContent = label;
+}
+
+function removeReferenceImage() {
+  referenceFiles = [];
+  generatedReferenceImage = null;
+  if (referencePreviewUrl) URL.revokeObjectURL(referencePreviewUrl);
+  referencePreviewUrl = null;
+  $('#referenceFilesInput').value = '';
+  $('#objectImagePreview').removeAttribute('src');
+  $('#objectImagePreview').classList.add('hidden');
+  $('#removeReferenceImageButton').classList.add('hidden');
+  $('#referenceFileLabel').textContent = 'Upload one, or Gemini will make one when you create.';
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('Could not read the selected image.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function generateReferenceImage() {
+  const name = $('#projectNameInput').value.trim();
+  const description = $('#projectBriefInput').value.trim();
+  if (!name) {
+    $('#referenceStatus').textContent = 'Add an object name before generating its image.';
+    $('#projectNameInput').focus();
+    return;
+  }
+  const button = $('#generateReferenceImageButton');
+  button.disabled = true;
+  $('#generateObjectButton').disabled = true;
+  button.textContent = 'Generating…';
+  $('#referenceStatus').textContent = 'Sending the object name and description to Gemini Image…';
+  try {
+    const response = await fetch('/api/generate-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, description }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || 'Gemini image generation is unavailable.');
+    generatedReferenceImage = `data:${data.mime_type};base64,${data.data}`;
+    referenceFiles = [];
+    $('#referenceFilesInput').value = '';
+    showReferenceImage(generatedReferenceImage, 'Gemini generated this visual reference.');
+    $('#referenceStatus').textContent = 'Reference image generated. It will be sent with the object details when you create the study.';
+  } catch (error) {
+    $('#referenceStatus').textContent = error.message || 'Could not generate the reference image.';
+  } finally {
+    button.disabled = false;
+    $('#generateObjectButton').disabled = false;
+    button.textContent = 'Generate image';
+  }
+}
+
+async function createObjectFromForm() {
+  const name = $('#projectNameInput').value.trim();
+  const description = $('#projectBriefInput').value.trim();
+  if (!name) {
+    $('#referenceStatus').textContent = 'Add an object name first.';
+    $('#projectNameInput').focus();
+    return;
+  }
+  const button = $('#generateObjectButton');
+  button.disabled = true;
+  $('#generateReferenceImageButton').disabled = true;
+  button.textContent = 'Researching…';
+  $('#referenceStatus').textContent = 'Gemini is checking object details and preparing the interactive study…';
+  const payload = new FormData();
+  payload.append('name', name);
+  payload.append('description', description);
+  let usedGemini = false;
+  let imageDataUrl = generatedReferenceImage;
+  try {
+    if (referenceFiles[0]) {
+      payload.append('image', referenceFiles[0]);
+      imageDataUrl = await fileToDataUrl(referenceFiles[0]);
+    }
+    else if (generatedReferenceImage) {
+      const blob = await (await fetch(generatedReferenceImage)).blob();
+      payload.append('image', new File([blob], 'gemini-object-reference.png', { type: blob.type || 'image/png' }));
+    }
+    const response = await fetch('/api/build', { method: 'POST', body: payload });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || 'Gemini research is unavailable.');
+    renderAnalysis(data);
+    buildGeminiStudy(data, name, description, imageDataUrl);
+    usedGemini = true;
+  } catch (error) {
+    try {
+      generateLocalObject(description || name, name);
+      if (projectInfo && imageDataUrl) projectInfo.imageDataUrl = imageDataUrl;
+      showToast('Gemini unavailable · local geometry is approximate');
+      $('#referenceStatus').textContent = error.message || 'Gemini was unavailable; a local approximation was created.';
+    } catch (localError) {
+      $('#referenceStatus').textContent = localError.message || 'Could not create a local preview.';
+      showToast('Could not create the local preview', true);
+    }
+  } finally {
+    button.disabled = false;
+    $('#generateReferenceImageButton').disabled = false;
+    button.textContent = 'Create 3D study';
+    if (usedGemini) $('#referenceStatus').textContent = 'Study ready · cited links are available when you inspect a part.';
+  }
 }
 
 function updatePartCount() {
@@ -756,10 +1154,34 @@ function updateSelection() {
 function updatePartPanel(part) {
   $('#partTitle').textContent = part.name;
   $('#partDescription').textContent = part.description || 'Imported component from the selected 3D model.';
+  const referenceImage = $('#partReferenceImage');
+  if (projectInfo?.imageDataUrl) {
+    referenceImage.src = projectInfo.imageDataUrl;
+    referenceImage.classList.remove('hidden');
+  } else {
+    referenceImage.removeAttribute('src');
+    referenceImage.classList.add('hidden');
+  }
   $('#partSource').textContent = part.source || 'Imported GLB';
   $('#partDimensions').textContent = part.dimensions || 'Model units unknown';
   $('#partMaterials').textContent = part.materials || 'Not named in source file';
   $('#partAccuracy').textContent = part.accuracy || 'Imported as supplied';
+  const sources = $('#partSources');
+  sources.replaceChildren();
+  if (part.sources?.length) {
+    const label = document.createElement('span');
+    label.textContent = 'OBJECT RESEARCH LINKS · NOT GEOMETRY SOURCES';
+    sources.append(label);
+    for (const source of part.sources.slice(0, 4)) {
+      const link = document.createElement('a');
+      link.href = source.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = source.title;
+      sources.append(link);
+    }
+    sources.classList.remove('hidden');
+  } else sources.classList.add('hidden');
 }
 
 function openPartView(id) {
@@ -1037,7 +1459,7 @@ function setModelReady(ready) {
   modelRoot.visible = ready;
   controls.enabled = ready;
   $('#emptyProject').classList.toggle('hidden', ready);
-  for (const id of ['gestureButton', 'explodeButton', 'hologramButton', 'motionButton', 'xrayButton', 'soundButton']) $( '#' + id).disabled = !ready;
+  for (const id of ['gestureButton', 'explodeButton', 'hologramButton', 'motionButton', 'xrayButton', 'soundButton', 'moreControlsButton']) $( '#' + id).disabled = !ready;
   if (!ready) {
     $('#partCount').textContent = 'NO MODEL';
     $('#sceneStatus').classList.add('is-imported');
@@ -1049,14 +1471,21 @@ function setModelReady(ready) {
 function openProjectDialog() {
   projectAnalysis = null;
   referenceFiles = [];
+  generatedReferenceImage = null;
+  if (referencePreviewUrl) URL.revokeObjectURL(referencePreviewUrl);
+  referencePreviewUrl = null;
+  $('#projectNameInput').value = '';
   $('#projectBriefInput').value = '';
   $('#referenceFilesInput').value = '';
-  $('#referenceFileLabel').textContent = 'Add reference images';
-  $('#referenceStatus').textContent = 'Nothing is uploaded or sent to a service.';
+  $('#referenceFileLabel').textContent = 'Upload one, or Gemini will make one when you create.';
+  $('#objectImagePreview').removeAttribute('src');
+  $('#objectImagePreview').classList.add('hidden');
+  $('#removeReferenceImageButton').classList.add('hidden');
+  $('#referenceStatus').textContent = 'Nothing is sent until you create the object or generate an image.';
   $('#analysisResult').classList.add('hidden');
   $('#analysisResult').textContent = '';
   $('#projectOverlay').classList.remove('hidden');
-  $('#projectBriefInput').focus();
+  $('#projectNameInput').focus();
 }
 
 function closeProjectDialog() {
@@ -1080,37 +1509,23 @@ function renderAnalysis(result) {
     }
     box.append(list);
   }
+  if (result.sources?.length) {
+    const sourceLabel = document.createElement('strong');
+    sourceLabel.textContent = 'Sources';
+    const sourceList = document.createElement('ul');
+    for (const source of result.sources.slice(0, 6)) {
+      const row = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = source.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = source.title;
+      row.append(link);
+      sourceList.append(row);
+    }
+    box.append(sourceLabel, sourceList);
+  }
   box.classList.remove('hidden');
-}
-
-async function analyzeReferenceImages() {
-  const button = $('#analyzeReferencesButton');
-  if (!referenceFiles.length) {
-    $('#referenceStatus').textContent = 'Choose one or more PNG, JPG, or WEBP images first.';
-    return;
-  }
-  if (referenceFiles.length > 12) {
-    $('#referenceStatus').textContent = 'Choose up to 12 images.';
-    return;
-  }
-  const payload = new FormData();
-  referenceFiles.forEach((file) => payload.append('images', file));
-  button.disabled = true;
-  button.textContent = 'Analyzing…';
-  $('#referenceStatus').textContent = 'Sending selected images to the configured Gemini backend…';
-  try {
-    const response = await fetch('/api/analyze', { method: 'POST', body: payload });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.detail || 'Reference analysis is unavailable.');
-    projectAnalysis = data;
-    renderAnalysis(data);
-    $('#referenceStatus').textContent = 'Analysis ready · suggestions are evidence-tagged and still need review.';
-  } catch (error) {
-    $('#referenceStatus').textContent = error.message || 'Could not analyze these images.';
-  } finally {
-    button.disabled = false;
-  button.textContent = 'Analyze selected images';
-  }
 }
 
 function returnToDemo() {
@@ -1515,7 +1930,7 @@ async function startHandTracking() {
       stream, recognizer, running: true, previousSpan: null, previousMidpoint: null,
       lastPinch: false, rotatePoint: null, hoveredId: null,
       hoverCandidate: null, hoverCandidateSince: 0, filteredHands: new Map(), pinchStates: new Map(),
-      bothFistsSince: null, bothFistsTriggered: false, lastFistAction: 0, lastRun: 0,
+      lastVideoTime: -1,
     };
     cameraLoading.classList.add('ready');
     button.disabled = false;
@@ -1533,15 +1948,17 @@ async function startHandTracking() {
 }
 function trackHands(state) {
   if (!state.running || handTracking !== state) return;
-  requestAnimationFrame((time) => {
+  const processFrame = (time) => {
     if (!state.running || handTracking !== state) return;
-    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && time - state.lastRun > 55) {
-      state.lastRun = time;
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime !== state.lastVideoTime) {
+      state.lastVideoTime = video.currentTime;
       try { processGestures(state.recognizer.recognizeForVideo(video, time), state); }
       catch (error) { $('#gestureText').textContent = 'Tracking paused · show your hands clearly'; }
     }
     trackHands(state);
-  });
+  };
+  if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback((time) => processFrame(time));
+  else requestAnimationFrame((time) => processFrame(time));
 }
 
 const handConnections = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[17,0]];
@@ -1587,12 +2004,14 @@ function processGestures(result, state) {
     state.hoveredId = null;
     state.hoverCandidate = null;
     state.hoverCandidateSince = 0;
-    state.bothFistsSince = null;
-    state.bothFistsTriggered = false;
-    if (throttle) {
-      throttle = 0;
-      if (soundEnabled) syncObjectSound();
-    }
+    state.openPalmsSince = 0;
+    state.frameGestureTriggered = false;
+    state.fistSpanStart = null;
+    state.pinchStartTime = 0;
+    state.pinchStartPoint = null;
+    state.pinchMoved = false;
+    state.snapDisabled = false;
+    throttle = 0;
     handCursor.classList.remove('visible', 'pinch');
     $('#gestureText').textContent = 'Show your hands to begin';
     return;
@@ -1600,17 +2019,23 @@ function processGestures(result, state) {
   state.filteredHands ||= new Map();
   state.pinchStates ||= new Map();
   const handedness = (index) => result.handednesses?.[index]?.[0]?.categoryName || 'hand-' + index;
-  const alpha = 0.46;
   const hands = rawHands.map((points, index) => {
     const key = handedness(index);
     const previous = state.filteredHands.get(key);
     const filtered = !previous || previous.length !== points.length
       ? points.map((point) => ({ x: point.x, y: point.y, z: point.z || 0 }))
-      : points.map((point, pointIndex) => ({
-        x: previous[pointIndex].x + (point.x - previous[pointIndex].x) * alpha,
-        y: previous[pointIndex].y + (point.y - previous[pointIndex].y) * alpha,
-        z: previous[pointIndex].z + ((point.z || 0) - previous[pointIndex].z) * alpha,
-      }));
+      : points.map((point, pointIndex) => {
+        const prior = previous[pointIndex];
+        const dx = point.x - prior.x;
+        const dy = point.y - prior.y;
+        const distance = Math.hypot(dx, dy);
+        const alpha = THREE.MathUtils.clamp(0.56 + distance * 3.2, 0.56, 0.9);
+        return {
+          x: prior.x + dx * alpha,
+          y: prior.y + dy * alpha,
+          z: prior.z + ((point.z || 0) - prior.z) * alpha,
+        };
+      });
     state.filteredHands.set(key, filtered);
     return filtered;
   });
@@ -1631,41 +2056,47 @@ function processGestures(result, state) {
     state.pinchStates.set(key, nowPinched);
     return nowPinched;
   };
-  const labels = hands.map((_, index) => category(index));
   const pinches = hands.map((points, index) => isPinch(points, index));
-  const bothFists = hands.length > 1 && labels.slice(0, 2).every((label) => label === 'Closed_Fist');
+  const labels = hands.map((_, index) => category(index));
 
-  if (bothFists) {
-    if (state.bothFistsSince == null) state.bothFistsSince = performance.now();
-    const now = performance.now();
-    if (!state.bothFistsTriggered && now - state.bothFistsSince > 620 && now - (state.lastFistAction || 0) > 1150) {
-      state.bothFistsTriggered = true;
-      state.lastFistAction = now;
-      if (partDetailMode) closePartView();
-      else setExploded(!exploded);
-      $('#gestureText').textContent = exploded ? 'Two fists · assembly separated' : 'Two fists · assembly restored';
-      handCursor.classList.remove('visible', 'pinch');
-    } else if (!state.bothFistsTriggered) {
-      $('#gestureText').textContent = 'Hold both fists to separate or assemble';
+  if (hands.length > 1 && labels.slice(0, 2).every((label) => label === 'Open_Palm')) {
+    state.fistSpanStart = null;
+    if (!state.openPalmsSince) state.openPalmsSince = performance.now();
+    if (performance.now() - state.openPalmsSince > 550 && !state.frameGestureTriggered) {
+      recenterView();
+      state.frameGestureTriggered = true;
     }
     state.previousSpan = null;
     state.previousMidpoint = null;
     state.lastPinch = false;
     state.rotatePoint = null;
-    throttle = 0;
-    if (soundEnabled) syncObjectSound();
+    handCursor.classList.remove('visible', 'pinch');
+    $('#gestureText').textContent = state.frameGestureTriggered ? 'Model framed · lower your hands to finish' : 'Hold both open hands to frame the model';
     return;
   }
-  state.bothFistsSince = null;
-  state.bothFistsTriggered = false;
+  state.openPalmsSince = 0;
+  state.frameGestureTriggered = false;
 
-  const leftPinch = hands.some((points, index) => handedness(index) === 'Left' && pinches[index]);
-  const nextThrottle = engineMotion && leftPinch ? 1 : 0;
-  if (nextThrottle !== throttle) {
-    throttle = nextThrottle;
-    if (soundEnabled) syncObjectSound();
+  if (hands.length > 1 && labels.slice(0, 2).every((label) => label === 'Closed_Fist')) {
+    const first = palm(hands[0]);
+    const second = palm(hands[1]);
+    const span = Math.hypot(first.x - second.x, first.y - second.y);
+    if (state.fistSpanStart == null) state.fistSpanStart = span;
+    const spread = span - state.fistSpanStart;
+    if (spread > 0.15 && !exploded) setExploded(true);
+    if (spread < 0.045 && exploded) setExploded(false);
+    state.previousSpan = null;
+    state.previousMidpoint = null;
+    state.lastPinch = false;
+    state.rotatePoint = null;
+    handCursor.classList.remove('visible', 'pinch');
+    $('#gestureText').textContent = exploded ? 'Bring both fists together to assemble' : 'Pull both fists apart to explode';
+    return;
   }
+  state.fistSpanStart = null;
+
   if (hands.length > 1 && pinches.slice(0, 2).every(Boolean)) {
+    throttle = 0;
     const first = palm(hands[0]);
     const second = palm(hands[1]);
     const span = Math.hypot(first.x - second.x, first.y - second.y);
@@ -1692,12 +2123,15 @@ function processGestures(result, state) {
   state.previousSpan = null;
   state.previousMidpoint = null;
 
-  const primaryIndex = hands.length === 1 ? 0 : hands.findIndex((_, index) => pinches[index]);
+  const pinchingIndex = hands.findIndex((_, index) => pinches[index]);
+  const indicatingIndex = hands.findIndex((_, index) => labels[index] === 'Open_Palm' || labels[index] === 'Pointing_Up');
+  const primaryIndex = hands.length === 1 ? 0 : (pinchingIndex >= 0 ? pinchingIndex : indicatingIndex >= 0 ? indicatingIndex : 0);
   const points = hands[primaryIndex >= 0 ? primaryIndex : 0];
-  const label = category(primaryIndex >= 0 ? primaryIndex : 0);
+  const label = labels[primaryIndex >= 0 ? primaryIndex : 0];
   const indexTip = points[8];
   const pinch = pinches[primaryIndex >= 0 ? primaryIndex : 0];
-  const point = { x: 1 - indexTip.x, y: indexTip.y };
+  const openPalm = label === 'Open_Palm';
+  const point = openPalm ? palm(points) : { x: 1 - indexTip.x, y: indexTip.y };
   const placeCursor = (isPinching) => {
     handCursor.style.left = (point.x * experience.clientWidth) + 'px';
     handCursor.style.top = (point.y * experience.clientHeight) + 'px';
@@ -1705,23 +2139,25 @@ function processGestures(result, state) {
     handCursor.classList.toggle('pinch', isPinching);
   };
 
-  if (hands.length === 1 && label === 'Closed_Fist') {
-    if (partDetailMode) closePartView();
-    else if (exploded) setExploded(false);
-    state.lastPinch = false;
-    state.rotatePoint = null;
-    handCursor.classList.remove('visible', 'pinch');
-    $('#gestureText').textContent = 'Fist · back to the full assembly';
-    return;
-  }
-
   if (pinch) {
-    placeCursor(true);
     if (engineMotion && handedness(primaryIndex >= 0 ? primaryIndex : 0) === 'Left') {
-      state.lastPinch = false;
+      throttle = THREE.MathUtils.clamp(1 - point.y, 0, 1);
+      placeCursor(true);
+      state.snapDisabled = true;
+      state.lastPinch = true;
       state.rotatePoint = null;
-      $('#gestureText').textContent = 'Left pinch · throttle up';
+      $('#gestureText').textContent = 'Left pinch · raise to speed up the animation';
       return;
+    }
+    throttle = 0;
+    placeCursor(true);
+    if (!state.lastPinch) {
+      state.pinchStartTime = performance.now();
+      state.pinchStartPoint = { ...point };
+      state.pinchMoved = false;
+      state.snapDisabled = false;
+    } else if (state.pinchStartPoint && Math.hypot(point.x - state.pinchStartPoint.x, point.y - state.pinchStartPoint.y) > 0.07) {
+      state.pinchMoved = true;
     }
     if (!state.lastPinch) {
       const bounds = canvas.getBoundingClientRect();
@@ -1741,9 +2177,21 @@ function processGestures(result, state) {
     return;
   }
 
-  if (state.lastPinch) state.rotatePoint = null;
+  if (state.lastPinch) {
+    state.rotatePoint = null;
+    const elapsed = performance.now() - (state.pinchStartTime || 0);
+    if (!state.snapDisabled && !state.pinchMoved && !state.hoveredId && !partDetailMode && elapsed <= 260 && performance.now() >= (state.motionCooldownUntil || 0)) {
+      setMotion(!engineMotion);
+      state.motionCooldownUntil = performance.now() + 850;
+    }
+    state.pinchStartTime = 0;
+    state.pinchStartPoint = null;
+  }
   state.lastPinch = false;
-  if (label === 'Pointing_Up') {
+  state.snapDisabled = false;
+  state.pinchMoved = false;
+  if (!engineMotion || !pinches.some((value, index) => value && handedness(index) === 'Left')) throttle = 0;
+  if (label === 'Pointing_Up' || openPalm) {
     placeCursor(false);
     const bounds = canvas.getBoundingClientRect();
     const candidate = selectAt(bounds.left + point.x * bounds.width, bounds.top + point.y * bounds.height, false);
@@ -1757,15 +2205,14 @@ function processGestures(result, state) {
       state.hoverCandidateSince = performance.now();
       state.hoveredId = null;
     }
-    $('#gestureText').textContent = state.hoveredId ? 'Part held · pinch to open details' : candidate ? 'Hold your point on a part' : 'Point at a part, then pinch to inspect';
+    $('#gestureText').textContent = state.hoveredId ? 'Part held · pinch to open details' : candidate ? 'Hold your open hand on a part' : 'Open your hand over a part, then pinch';
     return;
   }
   state.hoveredId = null;
   state.hoverCandidate = null;
   handCursor.classList.remove('visible', 'pinch');
-  if (engineMotion && throttle) $('#gestureText').textContent = 'Left pinch · throttle up';
-  else if (hands.length > 1) $('#gestureText').textContent = 'Pinch with both hands to move and scale';
-  else $('#gestureText').textContent = 'Pinch to rotate · point at a part to inspect';
+  if (hands.length > 1) $('#gestureText').textContent = 'Pinch with both hands to move and zoom';
+  else $('#gestureText').textContent = 'Pinch to rotate · open your hand over a part to inspect';
 }
 function stopHandTracking(announce) {
   if (handTracking) {
@@ -1824,6 +2271,22 @@ $('#hologramButton').addEventListener('click', () => setHologram());
 $('#motionButton').addEventListener('click', () => setMotion(!engineMotion));
 $('#xrayButton').addEventListener('click', () => setXray());
 $('#soundButton').addEventListener('click', toggleSound);
+$('#moreControlsButton').addEventListener('click', () => {
+  const open = $('#moreControls').classList.contains('hidden');
+  $('#moreControls').classList.toggle('hidden', !open);
+  $('#moreControlsButton').setAttribute('aria-expanded', String(open));
+});
+for (const id of ['hologramButton', 'xrayButton', 'soundButton']) {
+  $('#' + id).addEventListener('click', () => {
+    $('#moreControls').classList.add('hidden');
+    $('#moreControlsButton').setAttribute('aria-expanded', 'false');
+  }, { capture: true });
+}
+document.addEventListener('pointerdown', (event) => {
+  if (event.target.closest('#moreControls, #moreControlsButton')) return;
+  $('#moreControls').classList.add('hidden');
+  $('#moreControlsButton').setAttribute('aria-expanded', 'false');
+});
 $('#soundFileInput').addEventListener('change', (event) => {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
@@ -1849,23 +2312,30 @@ $('#closeProjectScrim').addEventListener('click', closeProjectDialog);
 $('#chooseModelButton').addEventListener('click', () => { closeProjectDialog(); $('#modelFileInput').click(); });
 $('#emptyImportButton').addEventListener('click', () => $('#modelFileInput').click());
 $('#emptyDemoButton').addEventListener('click', returnToDemo);
-$('#generateObjectButton').addEventListener('click', () => generateLocalObject($('#projectBriefInput').value));
+$('#generateObjectButton').addEventListener('click', createObjectFromForm);
+$('#generateReferenceImageButton').addEventListener('click', generateReferenceImage);
+$('#removeReferenceImageButton').addEventListener('click', removeReferenceImage);
 document.querySelectorAll('.prompt-examples [data-prompt]').forEach((button) => {
   button.addEventListener('click', () => {
+    $('#projectNameInput').value = button.textContent.trim();
     $('#projectBriefInput').value = button.dataset.prompt;
     $('#projectBriefInput').focus();
   });
 });
 $('#projectBriefInput').addEventListener('keydown', (event) => {
-  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') generateLocalObject(event.currentTarget.value);
+  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') createObjectFromForm();
 });
-$('#analyzeReferencesButton').addEventListener('click', analyzeReferenceImages);
+$('#projectNameInput').addEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') createObjectFromForm();
+});
 $('#referenceFilesInput').addEventListener('change', (event) => {
-  referenceFiles = [...(event.target.files || [])];
-  $('#referenceFileLabel').textContent = referenceFiles.length
-    ? referenceFiles.length + ' image' + (referenceFiles.length === 1 ? '' : 's') + ' selected'
-    : 'Add reference images';
-  if (referenceFiles.length) $('#referenceStatus').textContent = 'Selected locally · these images are only sent after you click Analyze.';
+  const file = event.target.files && event.target.files[0];
+  referenceFiles = file ? [file] : [];
+  generatedReferenceImage = null;
+  if (file) {
+    showReferenceImage(URL.createObjectURL(file), file.name + ' · sent to Gemini when you create');
+    $('#referenceStatus').textContent = 'Image selected locally. It is sent to Gemini when you create the study.';
+  }
 });
 $('#resetButton').addEventListener('click', () => {
   if (projectAwaitingModel) { returnToDemo(); return; }
@@ -1907,6 +2377,11 @@ $('#modelFileInput').addEventListener('change', (event) => {
   event.target.value = '';
 });
 window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('#moreControls').classList.contains('hidden')) {
+    $('#moreControls').classList.add('hidden');
+    $('#moreControlsButton').setAttribute('aria-expanded', 'false');
+    return;
+  }
   if (event.key === 'Escape' && !$('#projectOverlay').classList.contains('hidden')) { closeProjectDialog(); return; }
   if (event.key === 'Escape' && partDetailMode) { closePartView(); return; }
   if (event.key === 'Escape' && !$('#howPanel').classList.contains('hidden')) { showHowPanel(false); return; }

@@ -20,7 +20,7 @@ const server = createServer((incoming, response) => {
       response.end(JSON.stringify({ detail: 'Method not allowed.' }));
       return;
     }
-    const proxy = httpRequest({ hostname: '127.0.0.1', port: backendPort, path: `${pathname}${new URL(incoming.url || '/', `http://${incoming.headers.host || 'localhost'}`).search}`, method: incoming.method, headers: { ...incoming.headers, host: `127.0.0.1:${backendPort}` }, timeout: 65000 }, (upstream) => {
+    const proxy = httpRequest({ hostname: '127.0.0.1', port: backendPort, path: `${pathname}${new URL(incoming.url || '/', `http://${incoming.headers.host || 'localhost'}`).search}`, method: incoming.method, headers: { ...incoming.headers, host: `127.0.0.1:${backendPort}` }, timeout: 100000 }, (upstream) => {
       response.writeHead(upstream.statusCode || 502, upstream.headers);
       upstream.pipe(response);
     });

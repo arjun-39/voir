@@ -63,11 +63,10 @@
         <div class="gesture-readout"><span class="readout-dot"></span><span id="gestureText">Starting hand tracking…</span></div>
         <div class="gesture-guides">
           <div><span class="gesture-icon">🤏</span><strong>ROTATE</strong><small>Pinch and move</small></div>
-          <div><span class="gesture-icon">🤲</span><strong>MOVE · SCALE</strong><small>Two pinches</small></div>
-          <div><span class="gesture-icon">☝</span><strong>INSPECT</strong><small>Point, then pinch</small></div>
-          <div><span class="gesture-icon">✊</span><strong>EXPLODE</strong><small>Two fists</small></div>
+          <div><span class="gesture-icon">🤲</span><strong>MOVE · ZOOM</strong><small>Pinch with both hands</small></div>
+          <div><span class="gesture-icon">🖐</span><strong>INSPECT</strong><small>Open hand, then pinch</small></div>
         </div>
-        <div class="gesture-note">When motion is running, left pinch adds throttle.</div>
+        <p class="gesture-note">Hold both palms to frame · pull fists apart to explode · quick pinch to run/pause</p>
       </section>
 
       <div class="scene-caption"><span class="caption-line"></span><span id="selectedName">FULL MODEL</span><span class="caption-meta">CLICK A PART TO INSPECT</span></div>
@@ -76,12 +75,14 @@
         <div class="part-panel-top"><span><i></i> COMPONENT STUDY</span><button id="closePartButton" aria-label="Back to full model" title="Back to full model"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6M9 12h11"/></svg></button></div>
         <h2 id="partTitle">Piston and rod assembly</h2>
         <p id="partDescription">Eight pistons and connecting rods.</p>
+        <img class="part-reference-image hidden" id="partReferenceImage" alt="Object reference image" />
         <div class="part-detail-grid">
           <div><span>MODEL SOURCE</span><strong id="partSource">Procedural demo</strong></div>
           <div><span>SIZE</span><strong id="partDimensions">Illustrative scale</strong></div>
           <div><span>MATERIALS</span><strong id="partMaterials">Machined metal</strong></div>
           <div><span>DATA STATUS</span><strong id="partAccuracy">Illustrative geometry</strong></div>
         </div>
+        <div class="part-sources" id="partSources"></div>
         <button class="back-button" id="backToAssemblyButton"><span>Back to full model</span><kbd>ESC</kbd></button>
       </aside>
 
@@ -90,12 +91,17 @@
           <button class="control-button primary" id="gestureButton"><span class="control-icon hand-icon">✳</span><span>Gesture mode</span><kbd>G</kbd></button>
           <span class="control-separator"></span>
           <button class="control-button" id="explodeButton"><svg viewBox="0 0 24 24"><path d="M12 3v7m0 4v7M3 12h7m4 0h7M5.6 5.6l4.9 4.9m3 3 4.9 4.9m0-12.8-4.9 4.9m-3 3-4.9 4.9"/></svg><span>Explode</span></button>
-          <button class="control-button" id="hologramButton"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4"/><circle cx="12" cy="12" r="7.5"/></svg><span>Hologram</span></button>
           <button class="control-button" id="motionButton"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15.4-6.4L21 8m0-5v5h-5M21 12a9 9 0 0 1-15.4 6.4L3 16m0 5v-5h5"/></svg><span>Run model</span></button>
-          <button class="control-button xray-button" id="xrayButton" title="Toggle X-ray view (M)"><svg viewBox="0 0 24 24"><path d="M12 3C7 3 3 7 3 12s4 9 9 9 9-4 9-9-4-9-9-9Zm-5 9h10M12 7v10"/></svg><span>X-ray</span></button>
-          <button class="control-button sound-button" id="soundButton" title="Enable demo audio or add a sound file to an imported model"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4H4Zm12-1a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/></svg><span>Sound</span></button>
+          <div class="control-more">
+            <button class="control-button" id="moreControlsButton" aria-expanded="false" aria-controls="moreControls"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span>More</span></button>
+            <div class="more-controls hidden" id="moreControls" aria-label="More model controls">
+              <button class="control-button" id="hologramButton"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8m0-12.8L5.6 18.4"/><circle cx="12" cy="12" r="7.5"/></svg><span>Hologram</span></button>
+              <button class="control-button xray-button" id="xrayButton" title="Toggle X-ray view (M)"><svg viewBox="0 0 24 24"><path d="M12 3C7 3 3 7 3 12s4 9 9 9 9-4 9-9-4-9-9-9Zm-5 9h10M12 7v10"/></svg><span>X-ray</span></button>
+              <button class="control-button sound-button" id="soundButton" title="Enable demo audio or add a sound file to an imported model"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4H4Zm12-1a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/></svg><span>Sound</span></button>
+            </div>
+          </div>
         </div>
-        <div class="dock-footer"><span class="footer-led"></span><span id="footerStatus">Ready · drag to orbit, scroll to zoom</span><span class="footer-right">ENTER RUNS · M X-RAY · ESC BACK</span></div>
+        <div class="dock-footer"><span class="footer-led"></span><span id="footerStatus">Ready · drag to orbit, scroll to zoom</span></div>
       </footer>
 
       <div class="import-toast hidden" id="toast"><span class="toast-led"></span><span id="toastMessage">Model loaded</span></div>
@@ -105,25 +111,27 @@
       <section class="project-overlay hidden" id="projectOverlay" role="dialog" aria-modal="true" aria-labelledby="projectDialogTitle">
         <button class="project-scrim" id="closeProjectScrim" aria-label="Close new object dialog"></button>
         <div class="project-dialog">
-          <div class="project-dialog-head"><div><span class="project-eyebrow">FREE · BUILT IN · NO FILE REQUIRED</span><h2 id="projectDialogTitle">Describe an object</h2><p>Type an idea and create a quick 3D concept preview with one click.</p></div><button id="closeProjectButton" aria-label="Close dialog" title="Close dialog"><svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div>
-          <div class="project-name-field"><label for="projectBriefInput">WHAT SHOULD I MAKE?</label><textarea id="projectBriefInput" rows="4" maxlength="1200" placeholder="A red desk lamp with a round base, thin arm, and a wide shade…"></textarea></div>
+          <div class="project-dialog-head"><div><span class="project-eyebrow">GEMINI RESEARCH · ONE CLICK 3D STUDY</span><h2 id="projectDialogTitle">Create an object</h2><p>Add a name, a short description, and an image if you have one.</p></div><button id="closeProjectButton" aria-label="Close dialog" title="Close dialog"><svg viewBox="0 0 24 24"><path d="m18 6-12 12M6 6l12 12"/></svg></button></div>
+          <div class="project-name-field"><label for="projectNameInput">OBJECT NAME</label><input id="projectNameInput" type="text" maxlength="90" placeholder="Human body, Hoover Dam, nuclear reactor…" /></div>
+          <div class="project-name-field"><label for="projectBriefInput">DESCRIPTION</label><textarea id="projectBriefInput" rows="3" maxlength="1200" placeholder="What it looks like, what it does, and any details you want to see…"></textarea></div>
           <div class="prompt-examples" aria-label="Example prompts">
             <button type="button" data-prompt="A red desk lamp with a round base and a wide shade">Desk lamp</button>
             <button type="button" data-prompt="A small blue robot with a square head and two arms">Robot</button>
             <button type="button" data-prompt="A wooden chair with four legs and a tall back">Chair</button>
             <button type="button" data-prompt="A silver sports car with four wheels">Car</button>
           </div>
-          <p class="local-builder-note">Free local concept geometry · common object shapes are approximated · not a detailed or engineering-accurate mesh.</p>
-          <details class="advanced-reference">
-            <summary>Reference images · optional analysis only</summary>
-            <label class="reference-drop" for="referenceFilesInput"><svg viewBox="0 0 24 24"><path d="M12 15V3m-4 4 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg><span id="referenceFileLabel">Add reference images</span></label>
-            <input type="file" id="referenceFilesInput" accept="image/png,image/jpeg,image/webp" multiple hidden />
-            <button class="analysis-button" id="analyzeReferencesButton">Analyze selected images</button>
-            <span class="advanced-reference-note">Analysis can suggest visible parts. It does not generate or alter the preview.</span>
-          </details>
-          <div class="project-analysis-row"><span id="referenceStatus" role="status">Nothing is uploaded or sent to a service.</span></div>
+          <div class="object-image-row">
+            <div class="object-image-copy"><strong>OBJECT IMAGE <span>OPTIONAL</span></strong><small id="referenceFileLabel">Upload an image or choose Generate image.</small></div>
+            <label class="image-pick-button" for="referenceFilesInput">Upload image</label>
+            <button class="image-generate-button" id="generateReferenceImageButton" type="button">Generate image</button>
+            <button class="image-remove-button hidden" id="removeReferenceImageButton" type="button">Remove</button>
+            <input type="file" id="referenceFilesInput" accept="image/png,image/jpeg,image/webp" hidden />
+          </div>
+          <img class="object-image-preview hidden" id="objectImagePreview" alt="Object reference preview" />
+          <p class="local-builder-note">Gemini can return source links for object facts. Geometry is an editable approximation, not verified CAD. Search grounding and generated images may require paid API access.</p>
+          <div class="project-analysis-row"><span id="referenceStatus" role="status">Nothing is sent until you create the object or generate an image.</span></div>
           <div class="analysis-result hidden" id="analysisResult" aria-live="polite"></div>
-          <div class="project-dialog-foot"><button class="model-link-button" id="chooseModelButton">Have a GLB? Open it instead</button><button class="create-workspace-button" id="generateObjectButton">Generate free preview</button></div>
+          <div class="project-dialog-foot"><button class="model-link-button" id="chooseModelButton">Have a verified GLB? Open it</button><button class="create-workspace-button" id="generateObjectButton">Create 3D study</button></div>
         </div>
       </section>
     </main>
